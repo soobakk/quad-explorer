@@ -48,7 +48,8 @@ public sealed class PaneControl : UserControl
     public int TargetIndex { get; private set; } = -1;
     public MainWindow? Host { get; set; }
     readonly Grid addrHost, head;
-    readonly BreadcrumbBar crumbs;
+    readonly ScrollViewer crumbs;
+    readonly StackPanel crumbPanel;
     readonly TextBox addrBox;
     readonly AutoSuggestBox searchBox;
     readonly Slider viewSlider;
@@ -113,11 +114,11 @@ public sealed class PaneControl : UserControl
         foldersOnlyBtn.Click += (s, e) => ApplyView();
         toolbar.Children.Add(foldersOnlyBtn);
         // 하위 폴더 안의 파일까지 한 목록으로 (토탈 커맨더의 브랜치 보기)
-        flatBtn = new ToggleButton { Content = new FontIcon { Glyph = "", FontSize = 14 }, Padding = new Thickness(9, 8, 9, 8), MinWidth = 0, VerticalAlignment = VerticalAlignment.Center };
-        Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(flatBtn, "하위 폴더 파일까지 보기");
-        ToolTipService.SetToolTip(flatBtn, "하위 폴더 파일까지 보기 (Ctrl+B) · 다시 누르면 원래대로");
+        // 검색창 옆 글자 버튼 (탐색기 검색의 "모든 하위 폴더" 자리)
+        flatBtn = new ToggleButton { Content = "하위 폴더", FontSize = 13, Padding = new Thickness(10, 5, 10, 6), MinWidth = 0, VerticalAlignment = VerticalAlignment.Center };
+        Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(flatBtn, "하위 폴더 항목 표시");
+        ToolTipService.SetToolTip(flatBtn, "하위 폴더 항목 표시 (Ctrl+B) · 다시 누르면 원래대로");
         flatBtn.Click += (s, e) => ToggleFlat();
-        toolbar.Children.Add(flatBtn);
         pinBtn =IconBtn("\uE718", "선택한 폴더를 즐겨찾기에 고정 / 해제 (선택이 없으면 지금 폴더)");
         pinBtn.Click += (s, e) => TogglePinSelected();
         toolbar.Children.Add(pinBtn);
@@ -208,10 +209,13 @@ public sealed class PaneControl : UserControl
         fwdBtn.Click += (s, e) => HistGo(1);
         upBtn.Click += (s, e) => GoUp();
 
-        crumbs = new BreadcrumbBar { VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(4, 0, 4, 0) };
-        crumbs.ItemClicked += (s, a) =>
+        // 주소줄: 이름 버튼 + ">" 버튼 (누르면 하위 폴더 목록과 "하위 폴더 항목 표시")
+        crumbPanel = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
+        crumbs = new ScrollViewer
         {
-            if (a.Index >= 0 && a.Index < crumbItems.Count) Navigate(crumbItems[a.Index].Path);
+            Content = crumbPanel, Margin = new Thickness(2, 0, 2, 0), VerticalAlignment = VerticalAlignment.Center,
+            HorizontalScrollMode = ScrollMode.Enabled, HorizontalScrollBarVisibility = ScrollBarVisibility.Hidden,
+            VerticalScrollMode = ScrollMode.Disabled, VerticalScrollBarVisibility = ScrollBarVisibility.Disabled,
         };
         addrBox = new TextBox { Visibility = Visibility.Collapsed, VerticalAlignment = VerticalAlignment.Center, BorderThickness = new Thickness(0), Background = Theme.Transparent };
         addrBox.KeyDown += (s, e) =>
@@ -235,7 +239,7 @@ public sealed class PaneControl : UserControl
         addrHost.Tapped += (s, e) =>
         {
             if (addrBox.Visibility == Visibility.Visible) return;
-            if (IsInside<BreadcrumbBarItem>(e.OriginalSource as DependencyObject)) return;
+            if (IsInside<Button>(e.OriginalSource as DependencyObject)) return;
             BeginEdit();
         };
 
@@ -255,6 +259,7 @@ public sealed class PaneControl : UserControl
         for (int c = 0; c < 5; c++) nav.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         nav.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
         nav.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        nav.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         nav.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star), MaxWidth = 200 });
         var refreshBtn = IconBtn("", "현재 칸 새로 고침");
         refreshBtn.Click += (s, e) => Load();
@@ -262,7 +267,7 @@ public sealed class PaneControl : UserControl
         editAddressBtn.Click += (s, e) => BeginEdit();
         searchBox.Width = double.NaN;
         Place(nav, treeBtn, 0); Place(nav, backBtn, 1); Place(nav, fwdBtn, 2); Place(nav, upBtn, 3); Place(nav, refreshBtn, 4);
-        Place(nav, addrHost, 5); Place(nav, editAddressBtn, 6); Place(nav, searchBox, 7);
+        Place(nav, addrHost, 5); Place(nav, editAddressBtn, 6); Place(nav, flatBtn, 7); Place(nav, searchBox, 8);
 
         // ---------- 트리 ----------
         tree = new TreeView { SelectionMode = TreeViewSelectionMode.Single, Padding = new Thickness(0, 4, 0, 8), ItemTemplate = (DataTemplate)XamlReader.Load(TreeTemplateXaml) };
@@ -1011,7 +1016,54 @@ public sealed class PaneControl : UserControl
     }
 
     // ================= navigation =================
-    public void Navigate(string path, bool push = true)
+    void BuildCrumbs()
+    {
+        crumbPanel.Children.Clear();
+        foreach (var (name, p) in crumbItems)
+        {
+            var b = new Button { Content = name, Padding = new Thickness(6, 3, 6, 4), MinWidth = 0, Background = Theme.Transparent, BorderThickness = new Thickness(0), VerticalAlignment = VerticalAlignment.Center };
+            b.Click += (s, e) => Navigate(p);
+            crumbPanel.Children.Add(b);
+            var c = new Button { Content = new FontIcon { Glyph = "", FontSize = 10 }, Padding = new Thickness(4, 7, 4, 7), MinWidth = 0, Background = Theme.Transparent, BorderThickness = new Thickness(0), VerticalAlignment = VerticalAlignment.Center };
+            ToolTipService.SetToolTip(c, "하위 폴더 · 하위 폴더 항목 표시");
+            c.Click += (s, e) => ShowCrumbMenu(c, p);
+            crumbPanel.Children.Add(c);
+        }
+        DispatcherQueue.TryEnqueue(Microsoft.UI.Dispatching.DispatcherQueuePriority.Low, () => crumbs.ChangeView(crumbs.ScrollableWidth, null, null, true));
+    }
+
+    /// <summary>주소줄 ">" 메뉴: 맨 위 "하위 폴더 항목 표시"(어도비 브리지 방식), 아래 하위 폴더 목록</summary>
+    async void ShowCrumbMenu(FrameworkElement anchor, string p)
+    {
+        var t = Cur; if (t == null) return;
+        List<FileItem> subs;
+        try { subs = (await RunLimited(() => Places.List(p), p)).Where(f => f.IsFolder || f.IsDrive).ToList(); }
+        catch (Exception ex) { Log.Trace($"pane {Index}: crumb menu {p}: {ex.Message}"); subs = new(); }
+        subs.Sort((a, b) => Places.NaturalCompare(a.Name, b.Name));
+        var fly = new MenuFlyout { Placement = Microsoft.UI.Xaml.Controls.Primitives.FlyoutPlacementMode.BottomEdgeAlignedLeft };
+        bool canFlat = p != Places.PC && p != Places.Home && !ShellNs.Is(p) && !p.StartsWith("::");
+        if (canFlat)
+        {
+            bool on = t.Search == FlatQuery && Places.Same(t.Path, p);
+            var mi = new ToggleMenuFlyoutItem { Text = "하위 폴더 항목 표시", IsChecked = on, KeyboardAcceleratorTextOverride = "Ctrl+B" };
+            mi.Click += (s, e) => { if (on) StartSearch(""); else { foldersOnlyBtn.IsChecked = false; Navigate(p, search: FlatQuery); } };
+            fly.Items.Add(mi);
+            if (subs.Count > 0) fly.Items.Add(new MenuFlyoutSeparator());
+        }
+        const int max = 300;
+        foreach (var f in subs.Take(max))
+        {
+            var fp = f.Path;
+            var it = new MenuFlyoutItem { Text = f.Name, Icon = new FontIcon { Glyph = f.IsDrive ? "" : "" } };
+            it.Click += (s, e) => Navigate(fp);
+            fly.Items.Add(it);
+        }
+        if (subs.Count > max) fly.Items.Add(new MenuFlyoutItem { Text = $"… 외 {subs.Count - max}개", IsEnabled = false });
+        if (fly.Items.Count == 0) fly.Items.Add(new MenuFlyoutItem { Text = "하위 폴더 없음", IsEnabled = false });
+        fly.ShowAt(anchor);
+    }
+
+    public void Navigate(string path, bool push = true, string search = "")
     {
         Log.Trace($"pane {Index}: navigate {path}");
         var t = Cur; if (t == null) return;
@@ -1022,8 +1074,9 @@ public sealed class PaneControl : UserControl
             t.Hi = t.Hist.Count - 1;
         }
         t.Path = path;
-        t.Search = "";
+        t.Search = search;
         searchBox.Text = "";
+        if (search == FlatQuery) Log.Trace($"pane {Index}: flat on {path}");
         Load();
         StateChanged?.Invoke();
     }
@@ -1472,7 +1525,7 @@ public sealed class PaneControl : UserControl
         crumbItems = ShellNs.Is(path) ? await ShellNs.Chain(path) : Places.Chain(path);
         if (gen != loadGen) return;
         ti.Header = Places.Display(path);
-        crumbs.ItemsSource = crumbItems.Select(c => c.Name).ToList();
+        BuildCrumbs();
         searchBox.PlaceholderText = $"{Places.Display(path)} 검색";
         ToolTipService.SetToolTip(addrHost, (path == Places.PC ? Places.PcName : path == Places.Home ? "홈" : path) + "\n빈 곳을 클릭하면 경로 입력 (Ctrl+L)");
         UpdateNav(t);
@@ -2190,7 +2243,7 @@ public sealed class PaneControl : UserControl
                 Sep();
                 items.Add(Toggle("숨김 항목 표시", Settings.ShowHidden, () => { Settings.ShowHidden = !Settings.ShowHidden; App.Main?.Save(); Settings.RaiseView(); }));
                 items.Add(Toggle("폴더를 아래에 표시", Settings.FoldersLast, () => { Settings.FoldersLast = !Settings.FoldersLast; App.Main?.Save(); Settings.RaiseView(); }));
-                items.Add(Toggle("하위 폴더 파일까지 보기", t.Search == FlatQuery, ToggleFlat, "Ctrl+B"));
+                items.Add(Toggle("하위 폴더 항목 표시", t.Search == FlatQuery, ToggleFlat, "Ctrl+B"));
                 Sep();
                 Add(items, "용량 그래프", "\uEB05", () => SpaceWindow.Open(t.Path, this));
                 Add(items, "경로로 복사", "\uE62F", () => SetClipText(Quote(t.Path)));
