@@ -1,0 +1,16 @@
+# 빌드 결과
+bin/
+obj/
+_out/
+_dist/
+_build/
+.vs/
+*.user
+
+# 작업 잠금·백업 (시방서 12절)
+.ai-working/
+_backup/
+
+# 더 이상 쓰지 않는 임시 빌드 스크립트
+빌드 대기.bat
+빌드 대기 v2.bat
