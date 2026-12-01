@@ -164,6 +164,8 @@ public static class ImagePreview
         { ".tga", ".dds", ".psd", ".exr", ".hdr", ".svg", ".dng", ".cr2", ".nef", ".arw" };
     const long MaxBytes = 300L << 20;
 
+    public static bool IsNative(string path) => Native.Contains(System.IO.Path.GetExtension(path));
+
     public static bool IsImage(string path)
     {
         var e = System.IO.Path.GetExtension(path);
@@ -247,6 +249,100 @@ public static class TextPreview
     });
 }
 
+/// <summary>옆 칸 미리보기 결과. Text가 있으면 글자, 아니면 그림(PxW×PxH 실제 픽셀). Info는 상태 줄에 붙일 말</summary>
+public sealed record PreviewResult(ImageSource? Src, int PxW, int PxH, string? Text, List<string> Info, bool IsIcon = false);
+
+/// <summary>모든 파일 미리보기: 그림 → 텍스트(확장자) → PDF → 셸 썸네일(동영상·PSD·문서 등) → 내용이 텍스트면 텍스트 → 아이콘</summary>
+public static class FilePreview
+{
+    const uint RecallOnDataAccess = 0x400000, RecallOnOpen = 0x40000;
+
+    /// <summary>w×h: 보여 줄 자리(논리 픽셀)</summary>
+    public static async Task<PreviewResult> Load(string path, long size, int w, int h, double scale)
+    {
+        var info = new List<string>();
+        var ext = System.IO.Path.GetExtension(path);
+        // 클라우드 자리표시 파일(OneDrive 온라인 전용 등)은 내용을 읽으면 내려받기가 시작되므로 셸 썸네일·아이콘만
+        // 네트워크 경로는 예전처럼 텍스트·그림만 (느린 서버에서 셸 썸네일·PDF를 기다리지 않게)
+        bool unc = Places.IsUnc(path);
+        bool cloud = !unc && await Task.Run(() =>
+        {
+            try { return ((uint)File.GetAttributes(path) & (RecallOnDataAccess | RecallOnOpen)) != 0; } catch { return false; }
+        });
+
+        if (!cloud && TextPreview.IsText(path))
+        {
+            var t = await SafeText(path);
+            if (t == null) info.Add("텍스트로 읽을 수 없는 파일");
+            else if (size > TextPreview.MaxBytes) info.Add($"앞부분 {Places.Human(TextPreview.MaxBytes)}만");
+            return new(null, 0, 0, t ?? "", info);
+        }
+        if (!cloud && ImagePreview.IsNative(path))
+        {
+            var r = await ImagePreview.Load(path, w, h, scale);
+            if (r.Src != null) { info.Add($"{r.W:N0} × {r.H:N0}"); return new(r.Src, r.W, r.H, null, info); }
+        }
+        if (unc) { info.Add("미리 보기 없음"); return new(null, 0, 0, null, info, true); }
+        if (!cloud && ext.Equals(".pdf", StringComparison.OrdinalIgnoreCase))
+        {
+            var r = await PdfFirstPage(path, w, h, scale);
+            if (r.Src != null) { info.Add($"{r.Pages:N0}쪽 중 1쪽"); return new(r.Src, r.W, r.H, null, info); }
+        }
+        int req = (int)Math.Ceiling(Math.Max(w, h) * scale);
+        var th = await Thumbs.GetBig(path, req, ShellImage.ThumbnailOnly);
+        if (th.Src != null) return new(th.Src, th.W, th.H, null, info);
+        if (!cloud && size > 0)
+        {
+            var t = await SafeText(path);
+            if (t != null && LooksText(t))
+            {
+                if (size > TextPreview.MaxBytes) info.Add($"앞부분 {Places.Human(TextPreview.MaxBytes)}만");
+                return new(null, 0, 0, t, info);
+            }
+        }
+        var ic = await Thumbs.GetBig(path, (int)Math.Ceiling(256 * Math.Min(scale, 1.0)), ShellImage.IconOnly);
+        info.Add(cloud ? "클라우드 파일 (내려받지 않음)" : "미리 보기 없음");
+        return new(ic.Src, ic.W, ic.H, null, info, true);
+    }
+
+    static async Task<string?> SafeText(string path)
+    {
+        try { return await TextPreview.Load(path); }
+        catch (Exception ex) { Log.Trace($"preview text {path}: {ex.Message}"); return null; }
+    }
+
+    /// <summary>제어 문자가 거의 없으면 텍스트로 봄 (CP949로 억지로 푼 바이너리 거르기)</summary>
+    static bool LooksText(string s)
+    {
+        if (s.Length == 0) return false;
+        int n = Math.Min(s.Length, 4096), bad = 0;
+        for (int i = 0; i < n; i++) { char c = s[i]; if (c < 32 && c != '\n' && c != '\r' && c != '\t' || c == '\uFFFD') bad++; }
+        return bad * 100 < n;
+    }
+
+    /// <summary>윈도 내장 PDF 엔진(Windows.Data.Pdf)으로 첫 쪽을 칸 크기에 맞춰 그림</summary>
+    static async Task<(ImageSource? Src, int W, int H, uint Pages)> PdfFirstPage(string path, int w, int h, double scale)
+    {
+        try
+        {
+            var file = await StorageFile.GetFileFromPathAsync(path);
+            var doc = await Windows.Data.Pdf.PdfDocument.LoadFromFileAsync(file);
+            if (doc.PageCount == 0) return (null, 0, 0, 0);
+            using var page = doc.GetPage(0);
+            var sz = page.Size;   // DIP
+            double fit = Math.Min(w / sz.Width, h / sz.Height);
+            uint pw = (uint)Math.Max(1, sz.Width * fit * scale), ph = (uint)Math.Max(1, sz.Height * fit * scale);
+            var mem = new Windows.Storage.Streams.InMemoryRandomAccessStream();
+            await page.RenderToStreamAsync(mem, new Windows.Data.Pdf.PdfPageRenderOptions { DestinationWidth = pw, DestinationHeight = ph });
+            mem.Seek(0);
+            var bmp = new BitmapImage();
+            await bmp.SetSourceAsync(mem);
+            return (bmp, (int)pw, (int)ph, doc.PageCount);
+        }
+        catch (Exception ex) { Log.Trace($"preview pdf {path}: {ex.Message}"); return (null, 0, 0, 0); }
+    }
+}
+
 /// <summary>실제 셸 아이콘/썸네일. 동시에 몇 개씩만, 스트림은 메모리로 복사해서 디코딩.</summary>
 public static class Thumbs
 {
@@ -282,6 +378,22 @@ public static class Thumbs
         }
         finally { Gate.Release(); }
         return await GetViaStorage(path, isFolder, px);
+    }
+
+    /// <summary>옆 칸 미리보기용 큰 그림 (flags: ShellImage.ThumbnailOnly / IconOnly). 실제 픽셀 크기도 돌려줌</summary>
+    public static async Task<(ImageSource? Src, int W, int H)> GetBig(string path, int px, int flags)
+    {
+        if (Places.IsUnc(path) || path.StartsWith("::")) return (null, 0, 0);
+        try
+        {
+            var w = Workers[Interlocked.Increment(ref rr) % Workers.Length];
+            var sbm = await w.Run(() => ShellImage.Get(path, Math.Clamp(px, 32, 1600), 1, flags));
+            if (sbm == null) return (null, 0, 0);
+            var src = new SoftwareBitmapSource();
+            await src.SetBitmapAsync(sbm);
+            return (src, sbm.PixelWidth, sbm.PixelHeight);
+        }
+        catch (Exception ex) { Log.Trace($"preview shell {(flags == ShellImage.IconOnly ? "icon" : "thumb")} {path}: {ex.Message}"); return (null, 0, 0); }
     }
 
     /// <summary>끌기 그림: 작은 반투명 그림 (DragUIOverride에 바로 넣는 SoftwareBitmap)</summary>
@@ -596,7 +708,9 @@ public static class ShellImage
     static readonly Guid IID_Factory = new("bcc18b79-ba16-442f-80c4-8a59c30c463b");
 
     /// <summary>opacity &lt; 1이면 반투명으로 (끌기 그림용, 미리 곱한 알파라 모든 채널에 곱함)</summary>
-    public static Windows.Graphics.Imaging.SoftwareBitmap? Get(string path, int size, double opacity = 1)
+    public const int ThumbnailOnly = 0x08, IconOnly = 0x04;
+
+    public static Windows.Graphics.Imaging.SoftwareBitmap? Get(string path, int size, double opacity = 1, int flags = 0)
     {
         SHCreateItemFromParsingName(path, IntPtr.Zero, IID_Factory, out object o);
         var f = (IShellItemImageFactory)o;
@@ -604,7 +718,8 @@ public static class ShellImage
         try
         {
             // 0 = SIIGBF_RESIZETOFIT: 썸네일이 있으면 썸네일, 없으면 아이콘
-            int hr = f.GetImage(new SIZE { cx = size, cy = size }, 0, out hbm);
+            // ThumbnailOnly = 썸네일 없으면 실패, IconOnly = 아이콘만
+            int hr = f.GetImage(new SIZE { cx = size, cy = size }, flags, out hbm);
             if (hr != 0 || hbm == IntPtr.Zero) return null;
             if (GetObject(hbm, System.Runtime.InteropServices.Marshal.SizeOf<BITMAP>(), out var bm) == 0) return null;
             int w = bm.bmWidth, h = Math.Abs(bm.bmHeight);

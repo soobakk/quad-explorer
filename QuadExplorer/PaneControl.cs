@@ -1801,7 +1801,7 @@ public sealed class PaneControl : UserControl
         if (target == null) return;
         var view = ActiveView;
         if (view.SelectedItems.Count == 1 && view.SelectedItem is FileItem { IsFolder: false } fi && !ShellNs.Is(fi.Path)
-            && (ImagePreview.IsImage(fi.Path) || TextPreview.IsText(fi.Path)))
+            && !fi.Path.StartsWith("::"))
         {
             previewItem = fi;
             target.ShowPreview(fi);
@@ -1836,40 +1836,34 @@ public sealed class PaneControl : UserControl
     public async void ShowPreview(FileItem fi)
     {
         int gen = ++previewGen;
-        bool text = TextPreview.IsText(fi.Path);
-        var info = new List<string>();
+        double scale = XamlRoot?.RasterizationScale ?? 1;
+        int w = (int)Math.Max(200, listArea.ActualWidth - 32), h = (int)Math.Max(200, listArea.ActualHeight - 80);
+        PreviewResult r;
+        try { r = await FilePreview.Load(fi.Path, fi.Size, w, h, scale); }
+        catch (Exception ex) { Log.Trace($"preview fail {fi.Path}: {ex.Message}"); r = new(null, 0, 0, null, new() { "미리 보기 없음" }, true); }
+        if (gen != previewGen) return;
+        bool text = r.Text != null;
+        var info = r.Info;
         if (text)
         {
-            string? body;
-            try { body = await TextPreview.Load(fi.Path); }
-            catch (Exception ex) { Log.Trace($"preview fail {fi.Path}: {ex.Message}"); body = null; }
-            if (gen != previewGen) return;
             previewImg.Source = null;
             previewImg.Visibility = Visibility.Collapsed;
-            previewTextBox.Text = body ?? "";
+            previewTextBox.Text = r.Text!;
             previewTextBox.Visibility = Visibility.Visible;
-            if (body == null) info.Add("텍스트로 읽을 수 없는 파일");
-            else if (fi.Size > TextPreview.MaxBytes) info.Add($"앞부분 {Places.Human(TextPreview.MaxBytes)}만");
         }
         else
         {
-            double scale = XamlRoot?.RasterizationScale ?? 1;
-            int w = (int)Math.Max(200, listArea.ActualWidth - 32), h = (int)Math.Max(200, listArea.ActualHeight - 80);
-            (ImageSource? Src, int W, int H) r;
-            try { r = await ImagePreview.Load(fi.Path, w, h, scale); }
-            catch (Exception ex) { Log.Trace($"preview fail {fi.Path}: {ex.Message}"); r = (null, 0, 0); }
-            if (gen != previewGen) return;
             previewTextBox.Visibility = Visibility.Collapsed;
             previewTextBox.Text = "";
             previewImg.Visibility = Visibility.Visible;
             previewImg.Source = r.Src;
-            previewImg.MaxWidth = r.W > 0 ? r.W / scale : double.PositiveInfinity;
-            previewImg.MaxHeight = r.H > 0 ? r.H / scale : double.PositiveInfinity;
-            if (r.W > 0) info.Add($"{r.W:N0} × {r.H:N0}");
-            if (r.Src == null) info.Add("미리 볼 수 없는 형식");
+            // 실제 픽셀보다 크게 늘리지 않음 (아이콘·작은 썸네일이 흐려지지 않게)
+            previewImg.MaxWidth = r.PxW > 0 ? r.PxW / scale : double.PositiveInfinity;
+            previewImg.MaxHeight = r.PxH > 0 ? r.PxH / scale : double.PositiveInfinity;
         }
+        Log.Trace($"pane {Index}: preview {(text ? "text" : r.IsIcon ? "icon" : "image")} {fi.Path}");
         previewName.Text = fi.Name;
-        if (fi.Size >= 0) info.Insert(info.Count > 0 && !text ? 1 : 0, Places.Human(fi.Size));
+        if (fi.Size >= 0) info.Insert(info.Count > 0 && !text && !r.IsIcon ? 1 : 0, Places.Human(fi.Size));
         if (fi.Modified != default) info.Add(fi.DateText);
         previewInfo.Text = string.Join("  ·  ", info);
         previewShown = true;
