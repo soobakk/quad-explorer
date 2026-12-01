@@ -1,0 +1,15 @@
+{
+  "schemaVersion": 1,
+  "appName": "QuadExplorer",
+  "appVersion": "0.1.0",
+  "createdByAI": "Claude",
+  "contributingAIs": ["Claude"],
+  "lastModifiedByAI": "Claude",
+  "builtByAI": "Claude",
+  "builtAt": "2026-12-01T12:35:00-08:00",
+  "timeZone": "America/Los_Angeles",
+  "sourceRevision": "2680537dceb65e48fd3af51fa238718da01190e1",
+  "artifactFileName": "QuadExplorer_v0.1.0_Claude.zip",
+  "artifactSHA256": "9febd29ff2022ae41aca36af7d7cb66f4312640f820f0274181c2a4efda6b070",
+  "changeLog": "CHANGELOG.md"
+}
