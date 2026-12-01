@@ -478,7 +478,11 @@ public static class Places
     public const int SearchLimit = 3000;
 
     /// <summary>하위 폴더까지 이름 검색 (백그라운드). progress는 찾은 개수.</summary>
-    public static List<FileItem> Search(string root, string query, CancellationToken ct, Action<int>? progress)
+    /// <summary>"하위 폴더 파일까지 보기"는 최대 이만큼</summary>
+    public const int FlatLimit = 20000;
+
+    /// <summary>filesOnly: 폴더는 빼고 파일만 ("하위 폴더 파일까지 보기")</summary>
+    public static List<FileItem> Search(string root, string query, CancellationToken ct, Action<int>? progress, bool filesOnly = false, int limit = SearchLimit)
     {
         var roots = root == Home ? Known.Select(k => k.Path).Where(Directory.Exists).ToList() : new List<string> { root };
         var res = new List<FileItem>();
@@ -488,10 +492,11 @@ public static class Places
             foreach (var f in new DirectoryInfo(r).EnumerateFileSystemInfos(pattern, DeepOpts))
             {
                 ct.ThrowIfCancellationRequested();
+                if (filesOnly && f is DirectoryInfo) continue;
                 var it = MakeItem(f, System.IO.Path.GetDirectoryName(f.FullName));
                 if (it != null) res.Add(it);
                 if (res.Count % 100 == 0) progress?.Invoke(res.Count);
-                if (res.Count >= SearchLimit) return res;
+                if (res.Count >= limit) return res;
             }
         }
         return res;

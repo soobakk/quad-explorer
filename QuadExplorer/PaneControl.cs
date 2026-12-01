@@ -112,7 +112,13 @@ public sealed class PaneControl : UserControl
         ToolTipService.SetToolTip(foldersOnlyBtn, "폴더만 표시 / 파일 다시 표시");
         foldersOnlyBtn.Click += (s, e) => ApplyView();
         toolbar.Children.Add(foldersOnlyBtn);
-        pinBtn = IconBtn("\uE718", "선택한 폴더를 즐겨찾기에 고정 / 해제 (선택이 없으면 지금 폴더)");
+        // 하위 폴더 안의 파일까지 한 목록으로 (토탈 커맨더의 브랜치 보기)
+        flatBtn = new ToggleButton { Content = new FontIcon { Glyph = "", FontSize = 14 }, Padding = new Thickness(9, 8, 9, 8), MinWidth = 0, VerticalAlignment = VerticalAlignment.Center };
+        Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(flatBtn, "하위 폴더 파일까지 보기");
+        ToolTipService.SetToolTip(flatBtn, "하위 폴더 파일까지 보기 (Ctrl+B) · 다시 누르면 원래대로");
+        flatBtn.Click += (s, e) => ToggleFlat();
+        toolbar.Children.Add(flatBtn);
+        pinBtn =IconBtn("\uE718", "선택한 폴더를 즐겨찾기에 고정 / 해제 (선택이 없으면 지금 폴더)");
         pinBtn.Click += (s, e) => TogglePinSelected();
         toolbar.Children.Add(pinBtn);
         toolbar.Children.Add(Sep());
@@ -190,7 +196,7 @@ public sealed class PaneControl : UserControl
             UpdateClosable();
             StateChanged?.Invoke();
         };
-        tabs.SelectionChanged += (s, e) => { if (Cur != null) { searchBox!.Text = Cur.Search; Load(); } };
+        tabs.SelectionChanged += (s, e) => { if (Cur != null) { searchBox!.Text = Cur.Search == FlatQuery ? "" : Cur.Search; Load(); } };
 
         // ---------- 주소줄 / 검색 ----------
         treeBtn = IconBtn("", "폴더 트리 켜기/끄기");
@@ -319,7 +325,7 @@ public sealed class PaneControl : UserControl
             v.DoubleTapped += (s, e) => { if ((e.OriginalSource as FrameworkElement)?.DataContext is FileItem fi) Open(fi); };
             v.KeyDown += (s, e) =>
             {
-                if (e.Key == VirtualKey.Enter) { if (((ListViewBase)s).SelectedItem is FileItem fi) Open(fi); e.Handled = true; }
+                if (e.Key == VirtualKey.Enter && !IsDown(VirtualKey.Menu)) { if (((ListViewBase)s).SelectedItem is FileItem fi) Open(fi); e.Handled = true; }
                 else if (e.Key == VirtualKey.Back) { GoUp(); e.Handled = true; }
             };
             v.SelectionChanged += (s, e) => { if (!bulkSelecting) { UpdateStatus(); UpdatePinBtn(); UpdateTargetUI(); UpdatePreview(); } };
@@ -335,7 +341,9 @@ public sealed class PaneControl : UserControl
                 if (fi != null && !lv.SelectedItems.Contains(fi)) { lv.SelectedItems.Clear(); lv.SelectedItem = fi; }
                 if (fi == null) lv.SelectedItems.Clear();
                 e.Handled = true;
-                ShowShellMenu(fi != null);
+                // 윈도 11 탐색기처럼: 기본 메뉴, Shift+우클릭은 바로 전체(예전) 메뉴
+                if (IsDown(VirtualKey.Shift)) ShowShellMenu(fi != null);
+                else ShowAppMenu(fi != null, (FrameworkElement)(e.OriginalSource as FrameworkElement ?? lv), e.GetPosition(e.OriginalSource as UIElement ?? lv));
             };
             // 빈 곳에서 끌면 사각형으로 여러 개 선택 (윈도 탐색기처럼)
             v.AddHandler(PointerPressedEvent, new PointerEventHandler(OnMarqueePressed), true);
@@ -887,6 +895,7 @@ public sealed class PaneControl : UserControl
         if (CanDeleteNode(tn))
         {
             menu.Items.Add(new MenuFlyoutSeparator());
+            Add("이름 바꾸기", "\uE8AC", () => BeginTreeRename(tn));
             Add("삭제 (휴지통으로)", "\uE74D", () => _ = DeleteTreeNode(tn));
         }
         menu.ShowAt((FrameworkElement)e.OriginalSource, e.GetPosition((FrameworkElement)e.OriginalSource));
@@ -1062,8 +1071,14 @@ public sealed class PaneControl : UserControl
         else if (ctrl && !shift && e.Key == VirtualKey.L) { BeginEdit(); e.Handled = true; }
         else if (!ctrl && !alt && e.Key == VirtualKey.F4) { BeginEdit(); e.Handled = true; }
         else if (IsInside<TextBox>(e.OriginalSource as DependencyObject) || IsInside<AutoSuggestBox>(e.OriginalSource as DependencyObject)) return;
-        else if ((e.Key == VirtualKey.Application || (shift && e.Key == VirtualKey.F10)) && !alt) { ShowShellMenu(ActiveView.SelectedItems.Count > 0); e.Handled = true; }
+        else if (IsInside<TreeView>(e.OriginalSource as DependencyObject) && !ctrl && !alt && !shift && e.Key == VirtualKey.F2)
+        { if (tree.SelectedNode is { } rn) BeginTreeRename(rn); e.Handled = true; }
+        else if (e.Key == VirtualKey.Application && !alt && !IsInside<TreeView>(e.OriginalSource as DependencyObject)) { ShowAppMenu(ActiveView.SelectedItems.Count > 0, null, null); e.Handled = true; }
+        else if (shift && e.Key == VirtualKey.F10 && !alt && !IsInside<TreeView>(e.OriginalSource as DependencyObject)) { ShowShellMenu(ActiveView.SelectedItems.Count > 0); e.Handled = true; }
         else if (!ctrl && !alt && !shift && e.Key == VirtualKey.F2) { if (ActiveView.SelectedItem is FileItem rf) Rename(rf); e.Handled = true; }
+        else if (ctrl && !shift && !alt && e.Key == VirtualKey.B) { ToggleFlat(); e.Handled = true; }
+        else if (ctrl && shift && !alt && e.Key == VirtualKey.C) { CopyAsPath(); e.Handled = true; }
+        else if (alt && !ctrl && e.Key == VirtualKey.Enter) { ShowProperties(); e.Handled = true; }
         else if (!ctrl && !alt && e.Key == VirtualKey.Delete)
         {
             if (IsInside<TreeView>(e.OriginalSource as DependencyObject)) { if (!shift && tree.SelectedNode is { } sn) _ = DeleteTreeNode(sn); }
@@ -1508,6 +1523,25 @@ public sealed class PaneControl : UserControl
         backBtn.IsEnabled = t.Hi > 0;
         fwdBtn.IsEnabled = t.Hi < t.Hist.Count - 1;
         upBtn.IsEnabled = t.Search.Length > 0 || Places.Parent(t.Path) != null;
+        flatBtn.IsChecked = t.Search == FlatQuery;
+        flatBtn.IsEnabled = t.Search == FlatQuery || CanFlat(t);
+    }
+
+    // ================= 하위 폴더 파일까지 보기 =================
+    /// <summary>검색어 대신 쓰는 표시 (검색창에는 안 보임)</summary>
+    const string FlatQuery = "\u0001flat";
+    ToggleButton flatBtn = null!;
+    static bool CanFlat(TabState t) => t.Path != Places.PC && t.Path != Places.Home && !ShellNs.Is(t.Path) && !t.Path.StartsWith("::");
+
+    void ToggleFlat()
+    {
+        var t = Cur; if (t == null) return;
+        if (t.Search == FlatQuery) { Log.Trace($"pane {Index}: flat off"); StartSearch(""); return; }
+        if (!CanFlat(t)) { flatBtn.IsChecked = false; status.Text = "여기서는 하위 폴더 파일을 모아 볼 수 없어요. 폴더에 들어가세요."; return; }
+        Log.Trace($"pane {Index}: flat on {t.Path}");
+        searchBox.Text = "";
+        foldersOnlyBtn.IsChecked = false;
+        StartSearch(FlatQuery);
     }
 
     // ================= search =================
@@ -1527,18 +1561,23 @@ public sealed class PaneControl : UserControl
         searchCts?.Cancel();
         var cts = searchCts = new CancellationTokenSource();
         var q = t.Search; var root = t.Path;
+        bool flat = q == FlatQuery;
+        string label = flat ? "하위 폴더 파일" : $"'{q}'";
         lastError = null;
-        status.Text = $"'{q}' 검색 중…";
+        status.Text = $"{label} 찾는 중…";
         var dq = DispatcherQueue;
         try
         {
-            var res = await Task.Run(() => Places.Search(root, q, cts.Token,
-                n => dq.TryEnqueue(() => { if (gen == loadGen) status.Text = $"'{q}' 검색 중… {n}개 찾음"; })), cts.Token);
+            var res = await Task.Run(() => Places.Search(root, flat ? "*" : q, cts.Token,
+                n => dq.TryEnqueue(() => { if (gen == loadGen) status.Text = $"{label} 찾는 중… {n}개"; }),
+                filesOnly: flat, limit: flat ? Places.FlatLimit : Places.SearchLimit), cts.Token);
             if (gen != loadGen) return;
             loaded = res;
             lastError = null;
             ApplyView();
-            status.Text = $"'{q}' 검색 결과 {res.Count}개 (하위 폴더 포함){(res.Count >= Places.SearchLimit ? " · 너무 많아서 여기까지만 표시" : "")}";
+            int lim = flat ? Places.FlatLimit : Places.SearchLimit;
+            status.Text = (flat ? $"하위 폴더까지 파일 {res.Count:N0}개" : $"'{q}' 검색 결과 {res.Count}개 (하위 폴더 포함)")
+                + (res.Count >= lim ? " · 너무 많아서 여기까지만 표시" : "");
         }
         catch (OperationCanceledException) { }
         catch (Exception ex) { if (gen == loadGen) { loaded = new(); lastError = "검색 실패: " + ex.Message; ApplyView(); } }
@@ -1904,46 +1943,345 @@ public sealed class PaneControl : UserControl
         }
     }
 
-    // ================= 이름 바꾸기 (F2) =================
-    async void Rename(FileItem fi)
+    // ================= 이름 바꾸기 (F2, 제자리 편집) =================
+    /// <summary>윈도 탐색기처럼 목록 안의 이름 자리에서 바로 편집. Enter·다른 곳 클릭 = 적용, Esc = 취소</summary>
+    void Rename(FileItem fi)
     {
         if (fi.IsDrive || fi.IsDevice || ShellNs.Is(fi.Path)) { status.Text = "이 항목은 이름을 바꿀 수 없어요."; return; }
+        var view = ActiveView;
+        view.ScrollIntoView(fi);
+        view.UpdateLayout();
+        if (view.ContainerFromItem(fi) is not FrameworkElement c) return;
+        Log.Trace($"pane {Index}: rename start {fi.Path}");
+        BeginInlineEdit(c, fi.Name, fi.IsFolder, name => DoRename(fi, name), () => view.Focus(FocusState.Programmatic));
+    }
+
+    bool DoRename(FileItem fi, string name)
+    {
         var dir = Path.GetDirectoryName(fi.Path);
-        if (dir == null) return;
-        var box = new TextBox { Text = fi.Name, MinWidth = 360 };
-        box.Loaded += (s, e) =>
-        {
-            box.Focus(FocusState.Programmatic);
-            int dot = fi.IsFolder ? -1 : fi.Name.LastIndexOf('.');
-            box.Select(0, dot > 0 ? dot : fi.Name.Length);
-        };
-        var dlg = new ContentDialog
-        {
-            Title = "이름 바꾸기",
-            Content = box,
-            PrimaryButtonText = "바꾸기",
-            CloseButtonText = "취소",
-            DefaultButton = ContentDialogButton.Primary,
-            XamlRoot = XamlRoot,
-            RequestedTheme = ActualTheme,
-        };
-        bool go = false;
-        box.KeyDown += (s, e) => { if (e.Key == VirtualKey.Enter) { go = true; dlg.Hide(); e.Handled = true; } };
-        if (await dlg.ShowAsync() == ContentDialogResult.Primary) go = true;
-        if (!go) return;
-        var name = box.Text.Trim();
-        if (name.Length == 0 || name == fi.Name) return;
-        if (name.IndexOfAny(Path.GetInvalidFileNameChars()) >= 0) { status.Text = "이름에는 \\ / : * ? \" < > | 를 쓸 수 없어요."; return; }
+        if (dir == null) return true;
         var target = Path.Combine(dir, name);
         try
         {
             if (fi.IsFolder) Directory.Move(fi.Path, target); else File.Move(fi.Path, target);
             Log.Trace($"pane {Index}: rename {fi.Path} -> {name}");
+            var folders = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { dir };
             selectAfterLoad = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { name };
-            Load();
+            if (Host != null) Host.RefreshFolders(folders, dir, new[] { name }); else Load();
+            if (Cur is { } t && t.Search.Length > 0) Load();   // 검색·하위 폴더 보기 목록도 다시
+            if (fi.IsFolder) RenameTreePaths(fi.Path, target);
+            return true;
         }
-        catch (Exception ex) { status.Text = "이름을 바꿀 수 없어요: " + ex.Message; }
+        catch (Exception ex) { status.Text = "이름을 바꿀 수 없어요: " + ex.Message; return false; }
     }
+
+    /// <summary>폴더 트리에서 고른 폴더를 제자리에서 이름 바꾸기</summary>
+    void BeginTreeRename(TreeViewNode n)
+    {
+        if (!CanDeleteNode(n)) { status.Text = "이 항목은 여기서 이름을 바꿀 수 없어요."; return; }
+        if (tree.ContainerFromNode(n) is not FrameworkElement c) return;
+        var ni = (NavItem)n.Content;
+        Log.Trace($"pane {Index}: tree rename start {ni.Path}");
+        BeginInlineEdit(c, ni.Name, true, name =>
+        {
+            var parent = FileOps.ParentOf(ni.Path);
+            var target = Path.Combine(parent, name);
+            try { Directory.Move(ni.Path, target); }
+            catch (Exception ex) { status.Text = "이름을 바꿀 수 없어요: " + ex.Message; return false; }
+            Log.Trace($"pane {Index}: tree rename {ni.Path} -> {name}");
+            var old = ni.Path;
+            RenameTreePaths(old, target);
+            if (Host != null) Host.RefreshFolders(new HashSet<string>(StringComparer.OrdinalIgnoreCase) { parent }, parent, new[] { name });
+            return true;
+        }, () => tree.Focus(FocusState.Programmatic));
+    }
+
+    /// <summary>폴더 이름이 바뀐 뒤: 트리 줄을 새 이름으로 바꾸고, 그 안을 보고 있던 탭은 새 경로로</summary>
+    void RenameTreePaths(string oldPath, string newPath)
+    {
+        static string? Map(string p, string o, string n) =>
+            Places.Same(p.TrimEnd('\\'), o.TrimEnd('\\')) ? n
+            : p.StartsWith(o.TrimEnd('\\') + "\\", StringComparison.OrdinalIgnoreCase) ? n.TrimEnd('\\') + p.Substring(o.TrimEnd('\\').Length) : null;
+        try
+        {
+            void Walk(IList<TreeViewNode> nodes)
+            {
+                for (int i = 0; i < nodes.Count; i++)
+                {
+                    var n = nodes[i];
+                    if (n.Content is not NavItem ni || ni.IsSep) continue;
+                    if (Places.Same(ni.Path.TrimEnd('\\'), oldPath.TrimEnd('\\')) && !tree.RootNodes.Contains(n))
+                    {
+                        // 줄을 새로 만들어 바꿈 (하위 줄 경로도 낡았으므로 다시 읽게)
+                        var nn = new TreeViewNode { Content = new NavItem { Name = Path.GetFileName(newPath.TrimEnd('\\')), Path = newPath, Pinned = Pins.IsPinned(newPath) }, HasUnrealizedChildren = true };
+                        bool sel = tree.SelectedNode == n;
+                        nodes[i] = nn;
+                        _ = LoadNavIcon((NavItem)nn.Content);
+                        if (sel) tree.SelectedNode = nn;
+                    }
+                    else if (!n.HasUnrealizedChildren && n.Children.Count > 0) Walk(n.Children);
+                }
+            }
+            Walk(tree.RootNodes);
+        }
+        catch (Exception ex) { Log.Crash("TreeRenamePaths", ex); }
+        foreach (var o in tabs.TabItems.OfType<TabViewItem>())
+        {
+            if (o.Tag is not TabState ts) continue;
+            for (int k = 0; k < ts.Hist.Count; k++) if (Map(ts.Hist[k], oldPath, newPath) is { } m) ts.Hist[k] = m;
+            if (Map(ts.Path, oldPath, newPath) is { } np)
+            {
+                ts.Path = np;
+                if (ts == Cur) Load();
+                StateChanged?.Invoke();
+            }
+        }
+    }
+
+    /// <summary>
+    /// anchor(목록 칸·트리 줄) 안에서 이름 글자를 찾아 그 자리에 편집 상자를 띄움. commit이 false를 돌려주면 계속 편집.
+    /// 탐색기처럼 파일은 확장자 앞까지 선택.
+    /// </summary>
+    void BeginInlineEdit(FrameworkElement anchor, string name, bool isFolder, Func<string, bool> commit, Action refocus)
+    {
+        if (renamePopup != null) renamePopup.IsOpen = false;
+        var tb = FindText(anchor, name);
+        var target = (FrameworkElement?)tb ?? anchor;
+        var b = target.TransformToVisual(null).TransformBounds(new Windows.Foundation.Rect(0, 0, target.ActualWidth, target.ActualHeight));
+        var ab = anchor.TransformToVisual(null).TransformBounds(new Windows.Foundation.Rect(0, 0, anchor.ActualWidth, anchor.ActualHeight));
+        double fs = tb?.FontSize ?? 13;
+        // 이름 글자 왼쪽에서 시작해 칸 오른쪽 끝까지 (너무 좁으면 최소 160)
+        double left = b.Left - 6, width = Math.Max(160, ab.Right - left - 4);
+        if (tb != null && tb.TextAlignment == TextAlignment.Center) { width = Math.Max(160, ab.Width); left = ab.Left + (ab.Width - width) / 2; }
+        double height = Math.Max(26, fs + 14);
+        var box = new TextBox
+        {
+            Text = name, FontSize = fs, Width = width, MinHeight = 0, Height = height,
+            Padding = new Thickness(5, (height - fs * 1.33) / 2 - 1, 5, 0), MinWidth = 0, IsSpellCheckEnabled = false,
+        };
+        var popup = new Popup { XamlRoot = XamlRoot, Child = box, HorizontalOffset = left, VerticalOffset = b.Top + (b.Height - height) / 2 };
+        renamePopup = popup;
+        bool done = false;
+        void Finish(bool apply)
+        {
+            if (done) return;
+            var nm = box.Text.Trim();
+            if (apply && nm.Length > 0 && nm != name)
+            {
+                if (nm.IndexOfAny(Path.GetInvalidFileNameChars()) >= 0)
+                {
+                    status.Text = "이름에는 \\ / : * ? \" < > | 를 쓸 수 없어요.";
+                    box.Focus(FocusState.Programmatic);
+                    return;
+                }
+                done = true;
+                popup.IsOpen = false;
+                if (!commit(nm)) { done = false; popup.IsOpen = true; box.Focus(FocusState.Programmatic); return; }
+            }
+            done = true;
+            popup.IsOpen = false;
+            if (renamePopup == popup) renamePopup = null;
+            refocus();
+        }
+        box.KeyDown += (s, e) =>
+        {
+            if (e.Key == VirtualKey.Enter) { e.Handled = true; Finish(true); }
+            else if (e.Key == VirtualKey.Escape) { e.Handled = true; Finish(false); }
+        };
+        box.LostFocus += (s, e) => Finish(true);
+        box.Loaded += (s, e) =>
+        {
+            box.Focus(FocusState.Programmatic);
+            int dot = isFolder ? -1 : name.LastIndexOf('.');
+            box.Select(0, dot > 0 ? dot : name.Length);
+        };
+        popup.IsOpen = true;
+    }
+    Popup? renamePopup;
+
+    static TextBlock? FindText(DependencyObject root, string text)
+    {
+        int n = VisualTreeHelper.GetChildrenCount(root);
+        for (int i = 0; i < n; i++)
+        {
+            var ch = VisualTreeHelper.GetChild(root, i);
+            if (ch is TextBlock t && t.Text == text && t.Visibility == Visibility.Visible) return t;
+            if (FindText(ch, text) is { } r) return r;
+        }
+        return null;
+    }
+
+    // ================= 우클릭 메뉴 (윈도 11 기본 메뉴) =================
+    /// <summary>
+    /// 탐색기 윈도 11 메뉴처럼 자주 쓰는 것만. 7-Zip·보내기 같은 나머지는 "추가 옵션 표시"(Shift+F10, Shift+우클릭)로 예전 셸 메뉴.
+    /// at/pos가 없으면(메뉴 키) 선택 항목 옆에.
+    /// </summary>
+    void ShowAppMenu(bool onItems, FrameworkElement? at, Windows.Foundation.Point? pos)
+    {
+        var t = Cur; if (t == null) return;
+        var view = ActiveView;
+        var sel = onItems ? view.SelectedItems.OfType<FileItem>().ToList() : new List<FileItem>();
+        if (onItems && sel.Count == 0) onItems = false;
+        var single = sel.Count == 1 ? sel[0] : null;
+        bool special = t.Path == Places.Home || t.Path == Places.PC;
+        bool fsFolder = !special && !ShellNs.Is(t.Path) && !t.Path.StartsWith("::");
+        bool realSel = sel.Count > 0 && sel.All(f => !f.IsDrive && !f.IsDevice && !ShellNs.Is(f.Path));
+        Log.Trace($"pane {Index}: app menu items={sel.Count}");
+
+        var menu = new MenuFlyout();
+        MenuFlyoutItem Add(IList<MenuFlyoutItemBase> list, string text, string glyph, Action run, string? keys = null, bool enabled = true)
+        {
+            var it = new MenuFlyoutItem { Text = text, IsEnabled = enabled };
+            if (glyph.Length > 0) it.Icon = new FontIcon { Glyph = glyph };
+            if (keys != null) it.KeyboardAcceleratorTextOverride = keys;
+            it.Click += (s, a) => { try { run(); } catch (Exception ex) { Log.Crash("AppMenu " + text, ex); } };
+            list.Add(it);
+            return it;
+        }
+        void Sep() { if (menu.Items.Count > 0 && menu.Items[^1] is not MenuFlyoutSeparator) menu.Items.Add(new MenuFlyoutSeparator()); }
+        var items = menu.Items;
+
+        if (onItems)
+        {
+            if (single != null)
+            {
+                Add(items, "열기", "\uE8E5", () => Open(single), "Enter");
+                if (single.IsFolder && !single.IsDevice) Add(items, "새 탭에서 열기", "\uE8A7", () => AddTab(single.Path, true, view: t.View));
+                if (!single.IsFolder && !ShellNs.Is(single.Path))
+                    Add(items, "연결 프로그램…", "\uE7AC", () => Process.Start(new ProcessStartInfo("rundll32.exe", $"shell32.dll,OpenAs_RunDLL {single.Path}") { UseShellExecute = false }));
+            }
+            Sep();
+            if (realSel)
+            {
+                Add(items, "잘라내기", "\uE8C6", () => ClipSet(true), "Ctrl+X");
+                Add(items, "복사", "\uE8C8", () => ClipSet(false), "Ctrl+C");
+            }
+            if (single != null && single.IsFolder && realSel && FileClip.Get() is { Paths.Count: > 0 })
+                Add(items, "붙여넣기", "\uE77F", () => _ = PasteInto(single.Path), "Ctrl+V");
+            if (single != null && realSel) Add(items, "이름 바꾸기", "\uE8AC", () => Rename(single), "F2");
+            if (realSel) Add(items, "삭제", "\uE74D", () => _ = DeleteSelected(false), "Delete");
+            Sep();
+            var folders = sel.Where(f => f.IsFolder && !f.IsDrive && !f.IsDevice && !ShellNs.Is(f.Path)).Select(f => f.Path).ToList();
+            if (folders.Count == sel.Count && folders.Count > 0)
+            {
+                if (folders.All(Pins.IsPinned)) Add(items, "즐겨찾기에서 고정 해제", "\uE77A", () => _ = DoPin(folders, false));
+                else Add(items, "즐겨찾기에 고정", "\uE718", () => _ = DoPin(folders, true));
+            }
+            if (sel.All(f => !ShellNs.Is(f.Path))) Add(items, "경로로 복사", "\uE62F", CopyAsPath, "Ctrl+Shift+C");
+            if (single != null && single.IsFolder && !ShellNs.Is(single.Path) && Directory.Exists(single.Path))
+                Add(items, "용량 그래프", "\uEB05", () => SpaceWindow.Open(single.Path, this));
+            if (single != null && !ShellNs.Is(single.Path)) Add(items, "속성", "\uE946", ShowProperties, "Alt+Enter");
+        }
+        else
+        {
+            var sortSub = new MenuFlyoutSubItem { Text = "정렬 기준", Icon = new FontIcon { Glyph = "\uE8CB" } };
+            var tmp = new MenuFlyout(); BuildSortMenu(tmp);
+            foreach (var it in tmp.Items.ToList()) { tmp.Items.Remove(it); sortSub.Items.Add(it); }
+            items.Add(sortSub);
+            Add(items, "새로 고침", "\uE72C", () => Load(), "F5");
+            Sep();
+            if (fsFolder)
+            {
+                Add(items, "붙여넣기", "\uE77F", () => _ = Paste(), "Ctrl+V", FileClip.Get() is { Paths.Count: > 0 });
+                var newSub = new MenuFlyoutSubItem { Text = "새로 만들기", Icon = new FontIcon { Glyph = "\uE710" } };
+                Add(newSub.Items, "폴더", "\uE8F4", () => NewFolder(), "Ctrl+Shift+N");
+                Add(newSub.Items, "텍스트 문서", "\uE8A5", () => NewTextFile());
+                items.Add(newSub);
+                Sep();
+                items.Add(Toggle("숨김 항목 표시", Settings.ShowHidden, () => { Settings.ShowHidden = !Settings.ShowHidden; App.Main?.Save(); Settings.RaiseView(); }));
+                items.Add(Toggle("폴더를 아래에 표시", Settings.FoldersLast, () => { Settings.FoldersLast = !Settings.FoldersLast; App.Main?.Save(); Settings.RaiseView(); }));
+                items.Add(Toggle("하위 폴더 파일까지 보기", t.Search == FlatQuery, ToggleFlat, "Ctrl+B"));
+                Sep();
+                Add(items, "용량 그래프", "\uEB05", () => SpaceWindow.Open(t.Path, this));
+                Add(items, "경로로 복사", "\uE62F", () => SetClipText(Quote(t.Path)));
+            }
+            Add(items, "윈도 탐색기에서 열기", "\uEC50", () => ShellMenu.OpenInExplorer(ExplorerArgs(t.Path, new List<string>())));
+            if (fsFolder) Add(items, "속성", "\uE946", () => OpenProperties(t.Path), "Alt+Enter");
+        }
+        Sep();
+        Add(items, "추가 옵션 표시", "\uE712", () => DispatcherQueue.TryEnqueue(() => ShowShellMenu(onItems)), "Shift+F10");
+
+        if (at != null && pos != null) menu.ShowAt(at, pos.Value);
+        else
+        {
+            FrameworkElement anchor = single != null && view.ContainerFromItem(single) is FrameworkElement c ? c : view;
+            menu.ShowAt(anchor, new Windows.Foundation.Point(Math.Min(40, anchor.ActualWidth / 2), Math.Min(anchor.ActualHeight / 2, 40)));
+        }
+    }
+
+    static ToggleMenuFlyoutItem Toggle(string text, bool on, Action run, string? keys = null)
+    {
+        var it = new ToggleMenuFlyoutItem { Text = text, IsChecked = on };
+        if (keys != null) it.KeyboardAcceleratorTextOverride = keys;
+        it.Click += (s, e) => run();
+        return it;
+    }
+
+    static string Quote(string p) => "\"" + p + "\"";
+
+    static void SetClipText(string text)
+    {
+        var dp = new Windows.ApplicationModel.DataTransfer.DataPackage();
+        dp.SetText(text);
+        Windows.ApplicationModel.DataTransfer.Clipboard.SetContent(dp);
+    }
+
+    /// <summary>탐색기 "경로로 복사"처럼 "C:\..." 따옴표 붙여서 한 줄에 하나</summary>
+    void CopyAsPath()
+    {
+        var paths = ActiveView.SelectedItems.OfType<FileItem>().Where(f => !ShellNs.Is(f.Path)).Select(f => f.Path).ToList();
+        if (paths.Count == 0 && Cur is { } t && CanFlat(t)) paths.Add(t.Path);
+        if (paths.Count == 0) return;
+        try { SetClipText(string.Join("\r\n", paths.Select(Quote))); status.Text = paths.Count == 1 ? "경로를 복사했어요." : $"경로 {paths.Count}개를 복사했어요."; }
+        catch (Exception ex) { status.Text = "클립보드를 쓸 수 없어요: " + ex.Message; }
+    }
+
+    [System.Runtime.InteropServices.DllImport("shell32.dll", CharSet = System.Runtime.InteropServices.CharSet.Unicode)]
+    static extern bool SHObjectProperties(IntPtr hwnd, uint type, string name, string? page);
+
+    /// <summary>윈도 속성 창 (선택 항목 하나, 없으면 지금 폴더). 여러 개는 추가 옵션 메뉴에서</summary>
+    void ShowProperties()
+    {
+        var sel = ActiveView.SelectedItems.OfType<FileItem>().ToList();
+        if (sel.Count > 1) { ShowShellMenu(true); return; }
+        var p = sel.Count == 1 ? sel[0].Path : Cur is { } t && CanFlat(t) ? t.Path : null;
+        if (p != null && !ShellNs.Is(p)) OpenProperties(p);
+    }
+
+    void OpenProperties(string path)
+    {
+        Log.Trace($"pane {Index}: properties {path}");
+        var hwnd = App.Main != null ? WinRT.Interop.WindowNative.GetWindowHandle(App.Main) : IntPtr.Zero;
+        try { if (!SHObjectProperties(hwnd, 0x2 /* SHOP_FILEPATH */, path, null)) status.Text = "속성 창을 열 수 없어요."; }
+        catch (Exception ex) { Log.Crash("Properties", ex); }
+    }
+
+    /// <summary>폴더 위에서 붙여넣기 → 그 폴더 안으로</summary>
+    async Task PasteInto(string dest)
+    {
+        var c = FileClip.Get();
+        if (c == null || c.Value.Paths.Count == 0) { status.Text = "클립보드에 파일이 없어요."; return; }
+        var (paths, move) = c.Value;
+        var r = await Transfer(paths, dest, move);
+        if (move && r == FileOps.Result.Done) FileClip.ClearAfterMove();
+    }
+
+    /// <summary>새 텍스트 문서를 만들고 바로 이름 편집 (탐색기와 같음)</summary>
+    void NewTextFile()
+    {
+        var t = Cur; if (t == null || !CanFlat(t)) return;
+        var name = "새 텍스트 문서.txt";
+        for (int k = 2; File.Exists(Path.Combine(t.Path, name)) || Directory.Exists(Path.Combine(t.Path, name)); k++) name = $"새 텍스트 문서 ({k}).txt";
+        try { File.WriteAllBytes(Path.Combine(t.Path, name), Array.Empty<byte>()); }
+        catch (Exception ex) { status.Text = "파일을 만들 수 없어요: " + ex.Message; return; }
+        Log.Trace($"pane {Index}: new text file {name}");
+        if (t.Search.Length > 0) { t.Search = ""; searchBox.Text = ""; }
+        selectAfterLoad = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { name };
+        renameAfterLoad = name;
+        Load();
+    }
+    /// <summary>다음 Load 뒤 이 이름을 제자리 편집 (새 텍스트 문서)</summary>
+    string? renameAfterLoad;
 
     // ================= new folder =================
     /// <summary>dir/node가 없으면 지금 폴더에, 있으면 트리에서 고른 폴더에 만듦</summary>
@@ -2082,8 +2420,14 @@ public sealed class PaneControl : UserControl
                 UpdatePinBtn(); UpdateTargetUI();
                 view.ScrollIntoView(hits[0]);
                 view.Focus(FocusState.Programmatic);
+                if (renameAfterLoad != null && hits.Count == 1 && hits[0].Name == renameAfterLoad)
+                {
+                    var h0 = hits[0];
+                    DispatcherQueue.TryEnqueue(Microsoft.UI.Dispatching.DispatcherQueuePriority.Low, () => Rename(h0));
+                }
             }
         }
+        renameAfterLoad = null;
         UpdateStatus();
     }
 
@@ -2093,7 +2437,8 @@ public sealed class PaneControl : UserControl
         var t = Cur;
         var view = ActiveView;
         int sel = view.SelectedItems.Count;
-        var s = t != null && t.Search.Length > 0 ? $"'{t.Search}' 검색 결과 {shown.Count}개 (하위 폴더 포함)" : $"{shown.Count}개 항목";
+        var s = t != null && t.Search == FlatQuery ? $"하위 폴더까지 파일 {shown.Count:N0}개"
+            : t != null && t.Search.Length > 0 ? $"'{t.Search}' 검색 결과 {shown.Count}개 (하위 폴더 포함)" : $"{shown.Count}개 항목";
         if (sel > 0)
         {
             long sum = 0;
