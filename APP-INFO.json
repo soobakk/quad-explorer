@@ -3,13 +3,15 @@
   "appName": "QuadExplorer",
   "appVersion": "0.1.0",
   "createdByAI": "Claude",
-  "contributingAIs": ["Claude"],
+  "contributingAIs": [
+    "Claude"
+  ],
   "lastModifiedByAI": "Claude",
   "builtByAI": "Claude",
-  "builtAt": "2026-12-01T12:35:00-08:00",
+  "builtAt": "2026-12-01T12:38:00-08:00",
   "timeZone": "America/Los_Angeles",
-  "sourceRevision": "2680537dceb65e48fd3af51fa238718da01190e1",
+  "sourceRevision": "1a9a5bb174ae62c5c257633107f2e3d78b91421e",
   "artifactFileName": "QuadExplorer_v0.1.0_Claude.zip",
-  "artifactSHA256": "9febd29ff2022ae41aca36af7d7cb66f4312640f820f0274181c2a4efda6b070",
+  "artifactSHA256": "58c3949c0896a73acd6cf80961651f0d12176cebd22e42ec3353eb699c65a8c4",
   "changeLog": "CHANGELOG.md"
 }
