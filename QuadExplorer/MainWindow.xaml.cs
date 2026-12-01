@@ -78,17 +78,6 @@ public sealed partial class MainWindow : Window
             layoutBtns[n] = b;
             LayoutButtons.Children.Add(b);
         }
-        var upd = new Button { Content = "업데이트", FontSize = 12, Padding = new Thickness(10, 3, 10, 4), Margin = new Thickness(10, 0, 0, 0) };
-        ToolTipService.SetToolTip(upd, "업데이트 페이지에서 [코드 데이터 복사]를 누른 뒤 이 버튼을 누르면 새 버전으로 바꿔서 다시 켜요");
-        upd.Click += async (s, e) =>
-        {
-            string? err;
-            try { err = await Updater.StartFromClipboard(); }
-            catch (Exception ex) { err = ex.Message; Log.Crash("Update", ex); }
-            if (err == null) { Close(); return; }
-            await new ContentDialog { Title = "업데이트할 수 없어요", Content = err, CloseButtonText = "확인", XamlRoot = Content.XamlRoot, RequestedTheme = Root.ActualTheme }.ShowAsync();
-        };
-        LayoutButtons.Children.Add(upd);
 
         var devToggle = new ToggleMenuFlyoutItem { Text = "휴대폰·카메라 같은 연결된 기기 보기", IsChecked = Settings.ShowDevices };
         devToggle.Click += (s, e) => { Settings.ShowDevices = devToggle.IsChecked; Save(); Settings.Raise(); };

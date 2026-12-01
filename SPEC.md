@@ -49,7 +49,7 @@ dotnet build QuadExplorer\QuadExplorer.csproj -c Debug -o _out -v:minimal -clp:E
 - 저장 상태: `%LOCALAPPDATA%\QuadExplorer\state.json` (레이아웃, 칸 비율, 칸별 탭·정렬·보기, 트리 켜기/끄기, 설정)
 
 ### 더 이상 쓰지 않는 것 (지워도 됨)
-`빌드 대기.bat`, `빌드 대기 v2.bat`, `_build\job.cmd`, `_build\install.ps1`, `_build\req*.txt`, `Updater.cs`의 클립보드 업데이트 기능과 상단 **[업데이트]** 버튼 — PC 연결이 끊겼을 때 쓰던 임시 경로. Claude Code로 넘어가면 필요 없음 (사용자와 상의 후 제거).
+`빌드 대기.bat`, `빌드 대기 v2.bat`, `_build\job.cmd`, `_build\install.ps1`, `_build\req*.txt`, PC 연결이 끊겼을 때 쓰던 임시 경로. Claude Code로 넘어가면 필요 없음. (`Updater.cs`·[업데이트] 버튼은 v0.1.0 공개판에서 제거함)
 
 ---
 
@@ -59,11 +59,10 @@ dotnet build QuadExplorer\QuadExplorer.csproj -c Debug -o _out -v:minimal -clp:E
 |---|---|
 | `App.xaml(.cs)` | 시작, 예외 로그(`Log.Crash`), 동작 추적(`Log.Trace`), BindingFailed 로그 |
 | `FileOps.cs` | 복사·이동(`FileOps`, IFileOperation 전용 STA 스레드 → 윈도 진행 창·이름 충돌 대화상자·Ctrl+Z), 윈도 파일 클립보드(`FileClip`, CF_HDROP + Preferred DropEffect, 잘라내기 흐림 표시) |
-| `MainWindow.xaml(.cs)` | 타이틀 바(1/2/4칸, 업데이트, ⚙ 설정: 기기 보기·색 구성·위치 관리), 칸 그리드 배치, `Splitter`, 상태 저장, 대상 칸 결정(`TargetFor`), 복사·이동 뒤 해당 폴더 칸 새로 고침(`RefreshFolders`), 휴대폰·클라우드 위치 관리(`ManageRoots`), 색 구성 바꾸기(`ChangeScheme`) |
+| `MainWindow.xaml(.cs)` | 타이틀 바(1/2/4칸, ⚙ 설정: 기기 보기·색 구성·위치 관리), 칸 그리드 배치, `Splitter`, 상태 저장, 대상 칸 결정(`TargetFor`), 복사·이동 뒤 해당 폴더 칸 새로 고침(`RefreshFolders`), 휴대폰·클라우드 위치 관리(`ManageRoots`), 색 구성 바꾸기(`ChangeScheme`) |
 | `PaneControl.cs` | 칸 하나 전체. XAML 없이 코드로 UI 구성. 탭(TabView), 툴바, 주소줄(BreadcrumbBar), 검색(AutoSuggestBox), 트리(TreeView 노드 모드 + 템플릿), 목록(자세히·내용=ListView, 나머지=GridView), 보기 템플릿 11종(XamlReader 문자열) |
 | `Places.cs` | `Theme`(색 구성 3종, 선택 색 리소스 덮어쓰기), 경로 모델. 특수 경로 `::home`(홈), `::pc`(내 PC), 폴더 목록·검색·이름 정렬(StrCmpLogicalW), 주소줄 단계, 휴대폰·클라우드 루트(`NavRoots` = 윈도 등록 + 직접 추가, 바꾼 이름 적용), 저장 모델(`AppState`, `PaneSave`, `TabSave`), `FileItem` |
 | `Shell.cs` | `StaWorker`/`Sta`(셸 COM은 **계속 살아 있는 STA 스레드**에서만), `Pins`(윈도 빠른 액세스 읽기/고정/해제), `Thumbs`+`ShellImage`(IShellItemImageFactory로 투명도 있는 아이콘·썸네일), `Shortcuts`(.lnk 대상), `ShellMenu`(윈도 셸 우클릭 메뉴, IContextMenu), `Settings`(기기 보기, 숨긴 위치, 직접 추가한 위치, 바꾼 이름), `ShellNs`(USB 휴대폰 MTP 셸 경로 `::{...}`), `NavItem`(트리 줄) |
-| `Updater.cs` | 임시 업데이트 경로 (위 참고, 제거 예정) |
 
 특수 경로: `::home`, `::pc`, `::bin`(휴지통 → 윈도 탐색기로 엶), `::pins`(트리의 즐겨찾기 묶음), `::{GUID}...`(셸 네임스페이스, MTP 기기).
 
