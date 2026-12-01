@@ -115,7 +115,7 @@ public sealed class PaneControl : UserControl
         toolbar.Children.Add(foldersOnlyBtn);
         // 하위 폴더 안의 파일까지 한 목록으로 (토탈 커맨더의 브랜치 보기)
         // 검색창 옆 글자 버튼 (탐색기 검색의 "모든 하위 폴더" 자리)
-        flatBtn = new ToggleButton { Content = "하위 폴더", FontSize = 13, Padding = new Thickness(10, 5, 10, 6), MinWidth = 0, VerticalAlignment = VerticalAlignment.Center };
+        flatBtn = new ToggleButton { Content = ChainedFoldersIcon(), Padding = new Thickness(8, 7, 8, 7), MinWidth = 0, VerticalAlignment = VerticalAlignment.Center };
         Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(flatBtn, "하위 폴더 항목 표시");
         ToolTipService.SetToolTip(flatBtn, "하위 폴더 항목 표시 (Ctrl+B) · 다시 누르면 원래대로");
         flatBtn.Click += (s, e) => ToggleFlat();
@@ -255,10 +255,10 @@ public sealed class PaneControl : UserControl
         searchBox.KeyDown += (s, e) => { if (e.Key == VirtualKey.Escape) { searchBox.Text = ""; StartSearch(""); ActiveView.Focus(FocusState.Programmatic); e.Handled = true; } };
 
         var nav = new Grid { Padding = new Thickness(6, 6, 6, 6), ColumnSpacing = 2 };
-        // 윈도 11 탐색기 순서: 트리 · 뒤로 · 앞으로 · 상위 · 새로 고침 | 주소줄 | 주소 입력 · 검색
+        // 순서: 트리 · 뒤로 · 앞으로 · 상위 · 새로 고침 · 주소 입력 | 주소줄 | 하위 폴더 · 검색
         for (int c = 0; c < 5; c++) nav.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-        nav.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
         nav.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        nav.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
         nav.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         nav.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star), MaxWidth = 200 });
         var refreshBtn = IconBtn("", "현재 칸 새로 고침");
@@ -267,7 +267,7 @@ public sealed class PaneControl : UserControl
         editAddressBtn.Click += (s, e) => BeginEdit();
         searchBox.Width = double.NaN;
         Place(nav, treeBtn, 0); Place(nav, backBtn, 1); Place(nav, fwdBtn, 2); Place(nav, upBtn, 3); Place(nav, refreshBtn, 4);
-        Place(nav, addrHost, 5); Place(nav, editAddressBtn, 6); Place(nav, flatBtn, 7); Place(nav, searchBox, 8);
+        Place(nav, editAddressBtn, 5); Place(nav, addrHost, 6); Place(nav, flatBtn, 7); Place(nav, searchBox, 8);
 
         // ---------- 트리 ----------
         tree = new TreeView { SelectionMode = TreeViewSelectionMode.Single, Padding = new Thickness(0, 4, 0, 8), ItemTemplate = (DataTemplate)XamlReader.Load(TreeTemplateXaml) };
@@ -662,6 +662,27 @@ public sealed class PaneControl : UserControl
         viewDrop.Visibility = vis(lvl >= 5);
     }
 
+    /// <summary>"하위 폴더 항목 표시" 아이콘: 폴더 셋이 사슬로 이어진 모양 (테두리만, 글자색을 따라감)</summary>
+    static PathIcon ChainedFoldersIcon()
+    {
+        var sb = new System.Text.StringBuilder("F0 ");
+        string f(double v) => v.ToString(System.Globalization.CultureInfo.InvariantCulture);
+        for (int i = 0; i < 3; i++)
+        {
+            double x = i * 13;
+            // 바깥 윤곽(탭 달린 폴더) − 안쪽 = 1px 테두리
+            sb.Append($"M{f(x)},1 H{f(x + 4)} L{f(x + 5.5)},3 H{f(x + 10)} V12 H{f(x)} Z ");
+            sb.Append($"M{f(x + 1)},2 H{f(x + 3.5)} L{f(x + 5)},4 H{f(x + 9)} V11 H{f(x + 1)} Z ");
+            // 다음 폴더로 잇는 줄
+            if (i < 2)
+            {
+                sb.Append($"M{f(x + 10)},6.5 H{f(x + 13)} V7.5 H{f(x + 10)} Z ");
+            }
+        }
+        var geo = (Geometry)XamlBindingHelper.ConvertValue(typeof(Geometry), sb.ToString().Trim());
+        return new PathIcon { Data = geo, Width = 36, Height = 13, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
+    }
+
     static Border Sep() => new() { Width = 1, Height = 18, Margin = new Thickness(6, 0, 6, 0), Background = Theme.Res("DividerStrokeColorDefaultBrush"), VerticalAlignment = VerticalAlignment.Center };
     static void Place(Grid g, FrameworkElement el, int col) { Grid.SetColumn(el, col); g.Children.Add(el); }
     static bool IsInside<T>(DependencyObject? d) where T : class
@@ -1021,6 +1042,7 @@ public sealed class PaneControl : UserControl
         crumbPanel.Children.Clear();
         foreach (var (name, p) in crumbItems)
         {
+            if (p == Places.PC && crumbItems.Count > 1) continue; // 맨 앞 "용량"은 빼고 드라이브부터
             var b = new Button { Content = name, Padding = new Thickness(6, 3, 6, 4), MinWidth = 0, Background = Theme.Transparent, BorderThickness = new Thickness(0), VerticalAlignment = VerticalAlignment.Center };
             b.Click += (s, e) => Navigate(p);
             crumbPanel.Children.Add(b);
