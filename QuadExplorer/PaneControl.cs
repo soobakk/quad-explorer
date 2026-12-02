@@ -884,6 +884,12 @@ public sealed class PaneControl : UserControl
     async void OnTreeExpanding(TreeView sender, TreeViewExpandingEventArgs a)
     {
         var n = a.Node;
+        await LoadTreeChildren(n);
+    }
+
+    /// <summary>트리 노드의 하위 폴더를 아직 안 읽었으면 읽어서 붙임</summary>
+    async Task LoadTreeChildren(TreeViewNode n)
+    {
         if (!n.HasUnrealizedChildren || n.Content is not NavItem parent) return;
         Log.Trace($"pane {Index}: tree expand {parent.Path}");
         n.HasUnrealizedChildren = false;
@@ -901,10 +907,52 @@ public sealed class PaneControl : UserControl
     /// <summary>하위 폴더 항목 표시가 켜져 있으면 그 폴더 아래 트리 줄을 같은 색으로</summary>
     string? flatRoot;
     bool IsFlatChild(string p) => flatRoot != null && !p.StartsWith("::") && p.StartsWith(flatRoot.TrimEnd('\\') + "\\", StringComparison.OrdinalIgnoreCase);
+    /// <summary>하위 폴더 항목 표시를 켜면 트리에서 그 폴더를 찾아 하위 폴더까지 펼침 (최대 300줄)</summary>
+    async Task ExpandTreeForFlat(string root)
+    {
+        try
+        {
+            // 가장 가까운 루트(즐겨찾기 고정 폴더나 드라이브)에서 시작해 한 단계씩 내려감
+            var node = tree.RootNodes
+                .Where(n => n.Content is NavItem { IsSep: false } ni && !ni.Path.StartsWith("::")
+                    && (Places.Same(ni.Path.TrimEnd('\\'), root.TrimEnd('\\')) || root.StartsWith(ni.Path.TrimEnd('\\') + "\\", StringComparison.OrdinalIgnoreCase)))
+                .OrderByDescending(n => ((NavItem)n.Content).Path.Length).FirstOrDefault();
+            while (node != null && !Places.Same(((NavItem)node.Content).Path.TrimEnd('\\'), root.TrimEnd('\\')))
+            {
+                await LoadTreeChildren(node);
+                node.IsExpanded = true;
+                node = node.Children.FirstOrDefault(c => c.Content is NavItem k
+                    && (Places.Same(k.Path.TrimEnd('\\'), root.TrimEnd('\\')) || root.StartsWith(k.Path.TrimEnd('\\') + "\\", StringComparison.OrdinalIgnoreCase)));
+            }
+            if (node == null) { Log.Trace($"pane {Index}: flat tree node not found {root}"); return; }
+            var target = node;
+            int count = 0;
+            var queue = new Queue<TreeViewNode>();
+            queue.Enqueue(target);
+            while (queue.Count > 0 && count < 300)
+            {
+                if (Cur?.Search != FlatQuery) return;   // 그 사이 꺼졌으면 그만
+                var n = queue.Dequeue();
+                await LoadTreeChildren(n);
+                if (n.Children.Count == 0) continue;
+                n.IsExpanded = true;
+                foreach (var c in n.Children) { count++; queue.Enqueue(c); }
+            }
+            tree.SelectedNode = target;
+            tree.UpdateLayout();
+            (tree.ContainerFromNode(target) as UIElement)?.StartBringIntoView(new BringIntoViewOptions { VerticalAlignmentRatio = 0.1, AnimationDesired = false });
+            Log.Trace($"pane {Index}: flat tree expanded {root} rows={count}");
+        }
+        catch (Exception ex) { Log.Crash("ExpandTreeForFlat", ex); }
+    }
+
     void UpdateTreeFlat()
     {
         var t = Cur;
+        var prev = flatRoot;
         flatRoot = t != null && t.Search == FlatQuery ? t.Path : null;
+        // 새로 켜졌으면(버튼·Ctrl+B·주소줄 > 메뉴 어느 쪽이든) 트리에서 그 폴더를 펼쳐 보여 줌
+        if (flatRoot != null && (prev == null || !Places.Same(prev, flatRoot))) _ = ExpandTreeForFlat(flatRoot);
         void Walk(IEnumerable<TreeViewNode> nodes)
         {
             foreach (var n in nodes)
