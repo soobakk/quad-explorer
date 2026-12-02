@@ -35,7 +35,7 @@ public sealed class PaneControl : UserControl
     /// <summary>툴바 슬라이더 옆 짧은 표시 (메뉴·툴팁은 ViewNames 그대로)</summary>
     static readonly string[] ViewShort = { "자세히", "목록", "내용", "타일", "소", "중", "대", "특대", "초대", "거대", "최대" };
     static readonly int[] ThumbPx = { 16, 16, 40, 56, 16, 64, 100, 200, 400, 600, 800 };
-    static readonly (string Key, string Label)[] Sorts = { ("name", "이름"), ("date", "날짜"), ("type", "유형"), ("size", "크기") };
+    static readonly (string Key, string Label)[] Sorts = { ("name", "Name"), ("date", "Date"), ("type", "Type"), ("size", "Size") };
 
     readonly Border frame, letterBox, treeBorder;
     readonly TextBlock letter, status, viewLabel;
@@ -144,9 +144,8 @@ public sealed class PaneControl : UserControl
         targetBtn = new DropDownButton { Content = targetContent, FontSize = 12, Padding = new Thickness(8, 3, 6, 4), MinWidth = 0, VerticalAlignment = VerticalAlignment.Center, Background = Theme.Transparent, BorderThickness = new Thickness(0) };
         targetBtn.Flyout = new MenuFlyout();
         ((MenuFlyout)targetBtn.Flyout).Opening += (s, e) => BuildTargetMenu((MenuFlyout)s!);
-        toolbar.Children.Add(copyToBtn);
-        toolbar.Children.Add(moveToBtn);
-        toolbar.Children.Add(targetBtn);
+        // 대상 칸 복사·이동 버튼은 화면에서 뺌 (사용자 결정 2026-12-01). 그 자리에 하위 폴더 항목 표시
+        toolbar.Children.Add(flatBtn);
         toolbar.Children.Add(Sep());
         // 정렬·보기: 넓으면 버튼·슬라이더, 칸이 좁으면 탐색기처럼 [정렬 ▾] [보기 ▾] 풀다운으로 (ApplyCompact)
         sortGroup = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 2, VerticalAlignment = VerticalAlignment.Center };
@@ -180,7 +179,7 @@ public sealed class PaneControl : UserControl
         viewGroup.Children.Add(ViewStep("+", 1, "크게"));
         viewLabel = new TextBlock { FontSize = 12, Width = 40, Margin = new Thickness(6, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center };
         toolbar.Children.Add(viewGroup);
-        viewDrop = CompactDrop("\uECA5", "보기", BuildViewMenu);
+        viewDrop = CompactDrop("\uECA5", "View", BuildViewMenu);
         toolbar.Children.Add(viewDrop);
         this.toolbar = toolbar;
         SizeChanged += (s, e) => ApplyCompact();
@@ -274,7 +273,7 @@ public sealed class PaneControl : UserControl
         editAddressBtn.Click += (s, e) => BeginEdit();
         searchBox.Width = double.NaN;
         Place(nav, treeBtn, 0); Place(nav, backBtn, 1); Place(nav, fwdBtn, 2); Place(nav, upBtn, 3); Place(nav, refreshBtn, 4);
-        Place(nav, editAddressBtn, 5); Place(nav, addrHost, 6); Place(nav, flatBtn, 7); Place(nav, searchBox, 8);
+        Place(nav, editAddressBtn, 5); Place(nav, addrHost, 6); Place(nav, searchBox, 8);
 
         // ---------- 트리 ----------
         tree = new TreeView { SelectionMode = TreeViewSelectionMode.Single, Padding = new Thickness(0, 4, 0, 8), ItemTemplate = (DataTemplate)XamlReader.Load(TreeTemplateXaml) };
@@ -614,7 +613,7 @@ public sealed class PaneControl : UserControl
         var t = Cur; if (t == null) return;
         foreach (var (key, label) in Sorts)
         {
-            var it = new RadioMenuFlyoutItem { Text = key == "date" ? "수정한 날짜" : label, GroupName = "sortKey", IsChecked = t.SortKey == key };
+            var it = new RadioMenuFlyoutItem { Text = key switch { "name" => "이름", "date" => "수정한 날짜", "type" => "유형", _ => "크기" }, GroupName = "sortKey", IsChecked = t.SortKey == key };
             var k = key;
             it.Click += (s, e) => { if (Cur is { } c && c.SortKey != k) SetSort(k); };
             m.Items.Add(it);
@@ -1203,8 +1202,7 @@ public sealed class PaneControl : UserControl
             else _ = DeleteSelected(shift);
             e.Handled = true;
         }
-        else if (!ctrl && !alt && !shift && e.Key == VirtualKey.F5) { _ = TransferToTarget(false); e.Handled = true; }
-        else if (!ctrl && !alt && !shift && e.Key == VirtualKey.F6) { _ = TransferToTarget(true); e.Handled = true; }
+        else if (!ctrl && !alt && !shift && e.Key == VirtualKey.F5) { Load(); e.Handled = true; }   // 탐색기처럼 새로 고침
         else if (ctrl && !shift && !alt && e.Key == VirtualKey.C) { ClipSet(false); e.Handled = true; }
         else if (ctrl && !shift && !alt && e.Key == VirtualKey.X) { ClipSet(true); e.Handled = true; }
         else if (ctrl && !shift && !alt && e.Key == VirtualKey.V) { _ = Paste(); e.Handled = true; }
