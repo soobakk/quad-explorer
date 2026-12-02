@@ -23,6 +23,15 @@ public sealed class NavItem : INotifyPropertyChanged
     public Visibility SepVis => IsSep ? Visibility.Visible : Visibility.Collapsed;
     public Brush IconBrush => UseFolderColor ? Theme.FolderBrush : Theme.FileBrush;
 
+    /// <summary>하위 폴더 항목 표시가 켜진 폴더 아래 줄 → 목록 '위치' 칸과 같은 색</summary>
+    bool inFlat;
+    public bool InFlat
+    {
+        get => inFlat;
+        set { if (inFlat == value) return; inFlat = value; Raise(nameof(RowBrush)); }
+    }
+    public Brush RowBrush => inFlat ? Theme.FlatBrush : Theme.Transparent;
+
     ImageSource? thumb;
     public ImageSource? Thumb
     {

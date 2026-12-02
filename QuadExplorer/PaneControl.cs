@@ -750,6 +750,7 @@ public sealed class PaneControl : UserControl
     // ================= tree =================
     const string TreeTemplateXaml = @"<DataTemplate xmlns=""http://schemas.microsoft.com/winfx/2006/xaml/presentation"">
   <Grid MinWidth=""150"">
+    <Border Visibility=""{Binding Content.RowVis}"" Background=""{Binding Content.RowBrush}"" CornerRadius=""3"" Margin=""-6,1,0,1"" Padding=""6,0,0,0""/>
     <Grid Visibility=""{Binding Content.RowVis}"" ColumnSpacing=""8"">
       <Grid.ColumnDefinitions><ColumnDefinition Width=""Auto""/><ColumnDefinition Width=""*""/><ColumnDefinition Width=""Auto""/></Grid.ColumnDefinitions>
       <Grid Width=""18"" Height=""18"" VerticalAlignment=""Center"">
@@ -889,10 +890,28 @@ public sealed class PaneControl : UserControl
         catch { kids = new(); }
         foreach (var (name, p) in kids)
         {
-            var ni = new NavItem { Name = name, Path = p, Pinned = Pins.IsPinned(p) };
+            var ni = new NavItem { Name = name, Path = p, Pinned = Pins.IsPinned(p), InFlat = IsFlatChild(p) };
             n.Children.Add(new TreeViewNode { Content = ni, HasUnrealizedChildren = true });
             _ = LoadNavIcon(ni);
         }
+    }
+
+    /// <summary>하위 폴더 항목 표시가 켜져 있으면 그 폴더 아래 트리 줄을 같은 색으로</summary>
+    string? flatRoot;
+    bool IsFlatChild(string p) => flatRoot != null && !p.StartsWith("::") && p.StartsWith(flatRoot.TrimEnd('\\') + "\\", StringComparison.OrdinalIgnoreCase);
+    void UpdateTreeFlat()
+    {
+        var t = Cur;
+        flatRoot = t != null && t.Search == FlatQuery ? t.Path : null;
+        void Walk(IEnumerable<TreeViewNode> nodes)
+        {
+            foreach (var n in nodes)
+            {
+                if (n.Content is NavItem { IsSep: false } ni) ni.InFlat = IsFlatChild(ni.Path);
+                Walk(n.Children);
+            }
+        }
+        Walk(tree.RootNodes);
     }
 
     void OnTreeRightTapped(object sender, RightTappedRoutedEventArgs e)
@@ -1607,6 +1626,7 @@ public sealed class PaneControl : UserControl
         upBtn.IsEnabled = t.Search.Length > 0 || Places.Parent(t.Path) != null;
         flatBtn.IsChecked = t.Search == FlatQuery;
         flatBtn.IsEnabled = t.Search == FlatQuery || CanFlat(t);
+        UpdateTreeFlat();
     }
 
     // ================= 하위 폴더 파일까지 보기 =================
