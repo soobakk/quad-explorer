@@ -26,6 +26,9 @@ public sealed partial class MainWindow : Window
         Theme.FrameColor = st.FrameColor;
         Theme.PaneBorderColor = st.PaneBorderColor;
         Theme.ActiveBorderColor = st.ActiveBorderColor;
+        Theme.FlatColor = st.FlatColor;
+        Theme.FlatOpacity = st.FlatOpacity;
+        Theme.UpdateFlat();
         Root.Background = Theme.CustomBrush(Theme.FrameColor, Theme.WindowBg);
         Title = "쿼드 탐색기";
         ExtendsContentIntoTitleBar = true;
@@ -96,6 +99,9 @@ public sealed partial class MainWindow : Window
         var borderItem = new MenuFlyoutItem { Text = "테두리 색 사용자 지정…", Icon = new FontIcon { Glyph = "\uE790" } };
         borderItem.Click += (s, e) => ChangeBorderColors();
         settingsMenu.Items.Add(borderItem);
+        var flatItem = new MenuFlyoutItem { Text = "하위 폴더 표시 색…", Icon = new FontIcon { Glyph = "\uE790" } };
+        flatItem.Click += (s, e) => ChangeFlatColor();
+        settingsMenu.Items.Add(flatItem);
         var manage = new MenuFlyoutItem { Text = "휴대폰·클라우드 위치 관리…", Icon = new FontIcon { Glyph = "\uE8EA" } };
         manage.Click += (s, e) => ManageRoots();
         settingsMenu.Items.Add(manage);
@@ -292,9 +298,63 @@ public sealed partial class MainWindow : Window
         Log.Trace("BorderColors applied");
     }
 
+    /// <summary>하위 폴더 항목 표시 색: 버튼과 목록의 위치 칸이 같은 색. 움직이는 대로 바로 보이고, 취소하면 되돌림</summary>
+    async void ChangeFlatColor()
+    {
+        string? oldColor = Theme.FlatColor; int oldOpacity = Theme.FlatOpacity;
+        var useDefault = new CheckBox { Content = "기본 색 (청록)", IsChecked = Theme.FlatColor == null };
+        var picker = new ColorPicker
+        {
+            Color = Theme.FlatSolid.Color,
+            IsAlphaEnabled = false, IsAlphaSliderVisible = false, IsAlphaTextInputVisible = false,
+            IsColorSliderVisible = true, IsHexInputVisible = true,
+        };
+        var slider = new Slider { Minimum = 5, Maximum = 100, StepFrequency = 5, Value = Theme.FlatOpacity, Header = "칸 칠 진하기 (%)" };
+        var sample = new Border { Height = 28, CornerRadius = new CornerRadius(4), Background = Theme.FlatBrush, BorderBrush = Theme.FlatSolid, BorderThickness = new Thickness(1), Child = new TextBlock { Text = @"D:\예시\하위 폴더", Margin = new Thickness(8, 0, 8, 0), VerticalAlignment = VerticalAlignment.Center } };
+        bool loading = true;
+        void Preview()
+        {
+            Theme.FlatColor = useDefault.IsChecked == true ? null : $"#{picker.Color.R:X2}{picker.Color.G:X2}{picker.Color.B:X2}";
+            Theme.FlatOpacity = (int)slider.Value;
+            Theme.UpdateFlat();
+        }
+        picker.ColorChanged += (s, e) => { if (loading) return; useDefault.IsChecked = false; Preview(); };
+        useDefault.Click += (s, e) =>
+        {
+            if (useDefault.IsChecked == true) { loading = true; picker.Color = ((SolidColorBrush)Theme.CustomBrush(Theme.FlatDefault, Theme.FlatSolid)).Color; loading = false; }
+            Preview();
+        };
+        slider.ValueChanged += (s, e) => { if (!loading) Preview(); };
+        var body = new StackPanel { Spacing = 10 };
+        body.Children.Add(new TextBlock { Text = "하위 폴더 항목 표시를 켜면 버튼과 목록의 위치 칸이 이 색으로 칠해져요.", TextWrapping = TextWrapping.Wrap, Opacity = 0.8 });
+        body.Children.Add(sample);
+        body.Children.Add(slider);
+        body.Children.Add(useDefault);
+        body.Children.Add(picker);
+        loading = false;
+        var dialog = new ContentDialog
+        {
+            Title = "하위 폴더 표시 색",
+            Content = new ScrollViewer { Content = body, MaxHeight = 560 },
+            PrimaryButtonText = "적용",
+            CloseButtonText = "취소",
+            DefaultButton = ContentDialogButton.Primary,
+            XamlRoot = Content.XamlRoot,
+            RequestedTheme = Root.ActualTheme,
+        };
+        if (await dialog.ShowAsync() != ContentDialogResult.Primary)
+        {
+            Theme.FlatColor = oldColor; Theme.FlatOpacity = oldOpacity; Theme.UpdateFlat();
+            return;
+        }
+        Preview();
+        Save();
+        Log.Trace($"FlatColor applied {Theme.FlatColor ?? "default"} {Theme.FlatOpacity}%");
+    }
+
     public void Save()
     {
-        var st = new AppState { Layout = layout, ColR = colR, RowR = rowR, ShowDevices = Settings.ShowDevices, FoldersLast = Settings.FoldersLast, ShowHidden = Settings.ShowHidden, Scheme = Theme.Scheme, FrameColor = Theme.FrameColor, PaneBorderColor = Theme.PaneBorderColor, ActiveBorderColor = Theme.ActiveBorderColor, HiddenRoots = Settings.HiddenRoots.ToList(), CustomRoots = Settings.CustomRoots, RootNames = Settings.RootNames, Panes = panes.Select(p => p.GetSave()).ToList() };
+        var st = new AppState { Layout = layout, ColR = colR, RowR = rowR, ShowDevices = Settings.ShowDevices, FoldersLast = Settings.FoldersLast, ShowHidden = Settings.ShowHidden, Scheme = Theme.Scheme, FrameColor = Theme.FrameColor, PaneBorderColor = Theme.PaneBorderColor, ActiveBorderColor = Theme.ActiveBorderColor, FlatColor = Theme.FlatColor, FlatOpacity = Theme.FlatOpacity, HiddenRoots = Settings.HiddenRoots.ToList(), CustomRoots = Settings.CustomRoots, RootNames = Settings.RootNames, Panes = panes.Select(p => p.GetSave()).ToList() };
         st.Save();
     }
 

@@ -119,6 +119,13 @@ public sealed class PaneControl : UserControl
         Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(flatBtn, "하위 폴더 항목 표시");
         ToolTipService.SetToolTip(flatBtn, "하위 폴더 항목 표시 (Ctrl+B) · 다시 누르면 원래대로");
         flatBtn.Click += (s, e) => ToggleFlat();
+        // 켜졌을 때 색 = 목록 위치 칸 색 (설정 > 하위 폴더 표시 색)
+        foreach (var vs in new[] { "", "PointerOver", "Pressed" })
+        {
+            flatBtn.Resources["ToggleButtonBackgroundChecked" + vs] = Theme.FlatBrush;
+            flatBtn.Resources["ToggleButtonBorderBrushChecked" + vs] = Theme.FlatSolid;
+            flatBtn.Resources["ToggleButtonForegroundChecked" + vs] = new SolidColorBrush(Theme.IsDark ? Microsoft.UI.Colors.White : Microsoft.UI.ColorHelper.FromArgb(0xE4, 0, 0, 0));
+        }
         pinBtn =IconBtn("\uE718", "선택한 폴더를 즐겨찾기에 고정 / 해제 (선택이 없으면 지금 폴더)");
         pinBtn.Click += (s, e) => TogglePinSelected();
         toolbar.Children.Add(pinBtn);
@@ -522,7 +529,7 @@ public sealed class PaneControl : UserControl
     {Icon(18, 16)}
     <TextBlock Grid.Column=""1"" Text=""{{Binding Name}}"" TextTrimming=""CharacterEllipsis"" VerticalAlignment=""Center""/></Grid>
   <TextBlock Grid.Column=""1"" Text=""{{Binding DateText}}"" Opacity=""0.7"" FontSize=""13"" TextTrimming=""CharacterEllipsis"" VerticalAlignment=""Center""/>
-  <TextBlock Grid.Column=""2"" Text=""{{Binding TypeOrLocation}}"" Opacity=""0.7"" FontSize=""13"" TextTrimming=""CharacterEllipsis"" VerticalAlignment=""Center""/>
+  <Border Grid.Column=""2"" Background=""{{Binding LocBrush}}"" CornerRadius=""3"" Padding=""6,0,6,0"" Margin=""-6,3,0,3""><TextBlock Text=""{{Binding TypeOrLocation}}"" Opacity=""0.75"" FontSize=""13"" TextTrimming=""CharacterEllipsis"" VerticalAlignment=""Center""/></Border>
   <TextBlock Grid.Column=""3"" Text=""{{Binding SizeText}}"" Opacity=""0.7"" FontSize=""13"" HorizontalAlignment=""Right"" VerticalAlignment=""Center""/>
 </Grid></DataTemplate>",
         1 or 4 => $@"<DataTemplate {NS}><Grid Width=""{(v == 1 ? 240 : 190)}"" Height=""28"" ColumnSpacing=""8"" Padding=""6,0,6,0"">
@@ -535,7 +542,7 @@ public sealed class PaneControl : UserControl
   {Icon(44, 34)}
   <StackPanel Grid.Column=""1"" VerticalAlignment=""Center"" Spacing=""2"">
     <TextBlock Text=""{{Binding Name}}"" TextTrimming=""CharacterEllipsis""/>
-    <TextBlock Text=""{{Binding SubText}}"" FontSize=""12"" Opacity=""0.65"" TextTrimming=""CharacterEllipsis""/>
+    <Border Background=""{{Binding LocBrush}}"" CornerRadius=""3"" Padding=""4,0,4,1"" Margin=""-4,0,0,0"" HorizontalAlignment=""Left""><TextBlock Text=""{{Binding SubText}}"" FontSize=""12"" Opacity=""0.7"" TextTrimming=""CharacterEllipsis""/></Border>
   </StackPanel>
   <StackPanel Grid.Column=""2"" VerticalAlignment=""Center"" Spacing=""2"">
     <TextBlock Text=""{{Binding DateText}}"" FontSize=""12"" Opacity=""0.7"" HorizontalAlignment=""Right""/>
@@ -547,7 +554,7 @@ public sealed class PaneControl : UserControl
   {Icon(56, 44)}
   <StackPanel Grid.Column=""1"" VerticalAlignment=""Center"" Spacing=""1"">
     <TextBlock Text=""{{Binding Name}}"" TextTrimming=""CharacterEllipsis""/>
-    <TextBlock Text=""{{Binding SubText}}"" FontSize=""12"" Opacity=""0.65"" TextTrimming=""CharacterEllipsis""/>
+    <Border Background=""{{Binding LocBrush}}"" CornerRadius=""3"" Padding=""4,0,4,1"" Margin=""-4,0,0,0"" HorizontalAlignment=""Left""><TextBlock Text=""{{Binding SubText}}"" FontSize=""12"" Opacity=""0.7"" TextTrimming=""CharacterEllipsis""/></Border>
     <TextBlock Text=""{{Binding SizeText}}"" FontSize=""12"" Opacity=""0.65""/>
   </StackPanel>
 </Grid></DataTemplate>",
@@ -1647,6 +1654,7 @@ public sealed class PaneControl : UserControl
                 n => dq.TryEnqueue(() => { if (gen == loadGen) status.Text = $"{label} 찾는 중… {n}개"; }),
                 filesOnly: flat, limit: flat ? Places.FlatLimit : Places.SearchLimit), cts.Token);
             if (gen != loadGen) return;
+            if (flat) foreach (var r in res) r.InFlat = true;
             loaded = res;
             lastError = null;
             ApplyView();
@@ -2444,6 +2452,7 @@ public sealed class PaneControl : UserControl
             sortBtns[key].IsChecked = on;
             sortBtns[key].Content = label + arrow;
             headBtns[key].Content = (key switch { "name" => "이름", "date" => "수정한 날짜", "type" => (t.Search.Length > 0 ? "위치" : "유형"), _ => "크기" }) + arrow;
+            if (key == "type") { bool fl = t.Search == FlatQuery; headBtns[key].Background = fl ? Theme.FlatBrush : Theme.Transparent; headBtns[key].Padding = fl ? new Thickness(6, 0, 6, 0) : new Thickness(0); headBtns[key].Margin = fl ? new Thickness(-6, 3, 0, 3) : new Thickness(0); }
         }
     }
 

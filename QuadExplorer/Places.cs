@@ -42,6 +42,9 @@ public sealed class FileItem : System.ComponentModel.INotifyPropertyChanged
         : Math.Ceiling(Size / 1024.0).ToString("N0", Places.Ko) + "KB";
     public string TypeOrLocation => string.IsNullOrEmpty(Location) ? TypeName : Location;
     public string SubText => string.IsNullOrEmpty(Location) ? TypeName : Location;
+    /// <summary>하위 폴더 항목 표시로 모은 결과 (위치 칸을 버튼과 같은 색으로 칠함)</summary>
+    public bool InFlat { get; set; }
+    public Brush LocBrush => InFlat ? Theme.FlatBrush : Theme.Transparent;
     public string Glyph => IsDevice ? "\uE8EA" : IsDrive ? "\uEDA2" : IsFolder ? "\uE8B7" : "\uE7C3";
     public Brush IconBrush => IsDevice || IsDrive ? Theme.DriveBrush : IsFolder ? Theme.FolderBrush : Theme.FileBrush;
 
@@ -76,6 +79,20 @@ public static class Theme
     public static string Scheme = "light";
     /// <summary>테두리 색 사용자 지정 ("#RRGGBB", null이면 기본 색)</summary>
     public static string? FrameColor, PaneBorderColor, ActiveBorderColor;
+    /// <summary>하위 폴더 항목 표시 색 ("#RRGGBB", null이면 기본 청록)과 칸 칠 진하기(%). 버튼과 위치 칸이 같은 색</summary>
+    public static string? FlatColor;
+    public static int FlatOpacity = 30;
+    public const string FlatDefault = "#14B8A6";
+    /// <summary>같은 브러시 객체의 색만 바꾸므로 설정을 바꾸면 화면에 바로 반영됨</summary>
+    public static SolidColorBrush FlatBrush = null!, FlatSolid = null!;
+    public static void UpdateFlat()
+    {
+        var c = ((SolidColorBrush)CustomBrush(FlatColor ?? FlatDefault, B(0xFF14B8A6))).Color;
+        FlatSolid ??= new SolidColorBrush();
+        FlatBrush ??= new SolidColorBrush();
+        FlatSolid.Color = c;
+        FlatBrush.Color = ColorHelper.FromArgb((byte)Math.Round(255 * Math.Clamp(FlatOpacity, 0, 100) / 100.0), c.R, c.G, c.B);
+    }
     public static readonly string[] Schemes = { "system", "light", "warm", "warmgray-l", "coolgray-l", "gray", "warmgray-d", "coolgray-d", "navy", "black" };
     /// <summary>실제로 그리는 색 구성 ("system"이면 윈도 앱 모드에 따라 light/black)</summary>
     public static string Effective = "light";
@@ -545,6 +562,8 @@ public sealed class AppState
     public string? FrameColor { get; set; }
     public string? PaneBorderColor { get; set; }
     public string? ActiveBorderColor { get; set; }
+    public string? FlatColor { get; set; }
+    public int FlatOpacity { get; set; } = 30;
     public List<PaneSave>? Panes { get; set; }
 
     static string FilePath => System.IO.Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "QuadExplorer", "state.json");
