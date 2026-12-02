@@ -32,6 +32,10 @@ public sealed class NavItem : INotifyPropertyChanged
     }
     public Brush RowBrush => inFlat ? Theme.FlatBrush : Theme.Transparent;
 
+    /// <summary>설정의 '폴더 트리 줄 간격'. 바꾸면 RaiseRowHeight로 바로 반영</summary>
+    public double RowHeight => Theme.TreeRowHeight;
+    public void RaiseRowHeight() => Raise(nameof(RowHeight));
+
     ImageSource? thumb;
     public ImageSource? Thumb
     {

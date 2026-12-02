@@ -29,6 +29,7 @@ public sealed partial class MainWindow : Window
         Theme.FlatColor = st.FlatColor;
         Theme.FlatOpacity = st.FlatOpacity;
         Theme.UpdateFlat();
+        Theme.TreeRowHeight = Math.Clamp(st.TreeRowHeight, Theme.TreeRowMin, Theme.TreeRowMax);
         Root.Background = Theme.CustomBrush(Theme.FrameColor, Theme.WindowBg);
         Title = "쿼드 탐색기";
         ExtendsContentIntoTitleBar = true;
@@ -102,6 +103,9 @@ public sealed partial class MainWindow : Window
         var flatItem = new MenuFlyoutItem { Text = "하위 폴더 표시 색…", Icon = new FontIcon { Glyph = "\uE790" } };
         flatItem.Click += (s, e) => ChangeFlatColor();
         settingsMenu.Items.Add(flatItem);
+        var rowItem = new MenuFlyoutItem { Text = "폴더 트리 줄 간격…", Icon = new FontIcon { Glyph = "" } };
+        rowItem.Click += (s, e) => ChangeTreeRowHeight();
+        settingsMenu.Items.Add(rowItem);
         var manage = new MenuFlyoutItem { Text = "휴대폰·클라우드 위치 관리…", Icon = new FontIcon { Glyph = "\uE8EA" } };
         manage.Click += (s, e) => ManageRoots();
         settingsMenu.Items.Add(manage);
@@ -352,9 +356,39 @@ public sealed partial class MainWindow : Window
         Log.Trace($"FlatColor applied {Theme.FlatColor ?? "default"} {Theme.FlatOpacity}%");
     }
 
+    /// <summary>폴더 트리 줄 간격: 슬라이더를 움직이는 대로 모든 칸 트리에 바로 반영, 취소하면 되돌림</summary>
+    async void ChangeTreeRowHeight()
+    {
+        int old = Theme.TreeRowHeight;
+        void Apply(int h) { Theme.TreeRowHeight = h; foreach (var p in panes) p?.ApplyTreeRowHeight(); }
+        var slider = new Slider { Minimum = Theme.TreeRowMin, Maximum = Theme.TreeRowMax, StepFrequency = 1, Value = old, Header = "줄 높이 (px, 윈도 기본 28)" };
+        slider.ValueChanged += (s, e) => Apply((int)e.NewValue);
+        var reset = new HyperlinkButton { Content = "기본값 28로" };
+        reset.Click += (s, e) => slider.Value = 28;
+        var body = new StackPanel { Spacing = 8, MinWidth = 300 };
+        body.Children.Add(new TextBlock { Text = "움직이는 대로 왼쪽 폴더 트리에 바로 보여요.", Opacity = 0.8, TextWrapping = TextWrapping.Wrap });
+        body.Children.Add(slider);
+        body.Children.Add(reset);
+        var dialog = new ContentDialog
+        {
+            Title = "폴더 트리 줄 간격",
+            Content = body,
+            PrimaryButtonText = "적용",
+            CloseButtonText = "취소",
+            DefaultButton = ContentDialogButton.Primary,
+            XamlRoot = Content.XamlRoot,
+            RequestedTheme = Root.ActualTheme,
+        };
+        dialog.Resources["ContentDialogSmokeFill"] = new SolidColorBrush(Colors.Transparent);
+        if (await dialog.ShowAsync() != ContentDialogResult.Primary) { Apply(old); return; }
+        Apply((int)slider.Value);
+        Save();
+        Log.Trace($"TreeRowHeight applied {Theme.TreeRowHeight}");
+    }
+
     public void Save()
     {
-        var st = new AppState { Layout = layout, ColR = colR, RowR = rowR, ShowDevices = Settings.ShowDevices, FoldersLast = Settings.FoldersLast, ShowHidden = Settings.ShowHidden, Scheme = Theme.Scheme, FrameColor = Theme.FrameColor, PaneBorderColor = Theme.PaneBorderColor, ActiveBorderColor = Theme.ActiveBorderColor, FlatColor = Theme.FlatColor, FlatOpacity = Theme.FlatOpacity, HiddenRoots = Settings.HiddenRoots.ToList(), CustomRoots = Settings.CustomRoots, RootNames = Settings.RootNames, Panes = panes.Select(p => p.GetSave()).ToList() };
+        var st = new AppState { Layout = layout, ColR = colR, RowR = rowR, ShowDevices = Settings.ShowDevices, FoldersLast = Settings.FoldersLast, ShowHidden = Settings.ShowHidden, Scheme = Theme.Scheme, FrameColor = Theme.FrameColor, PaneBorderColor = Theme.PaneBorderColor, ActiveBorderColor = Theme.ActiveBorderColor, FlatColor = Theme.FlatColor, FlatOpacity = Theme.FlatOpacity, TreeRowHeight = Theme.TreeRowHeight, HiddenRoots = Settings.HiddenRoots.ToList(), CustomRoots = Settings.CustomRoots, RootNames = Settings.RootNames, Panes = panes.Select(p => p.GetSave()).ToList() };
         st.Save();
     }
 

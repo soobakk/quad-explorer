@@ -278,6 +278,9 @@ public sealed class PaneControl : UserControl
 
         // ---------- 트리 ----------
         tree = new TreeView { SelectionMode = TreeViewSelectionMode.Single, Padding = new Thickness(0, 4, 0, 8), ItemTemplate = (DataTemplate)XamlReader.Load(TreeTemplateXaml) };
+        // 줄 높이는 템플릿(NavItem.RowHeight)이 정하도록 기본 최소 높이·위아래 여백을 없앰
+        tree.Resources["TreeViewItemMinHeight"] = 0.0;
+        tree.Resources["TreeViewItemPresenterPadding"] = new Thickness(0);
         tree.Expanding += OnTreeExpanding;
         tree.ItemInvoked += (s, a) =>
         {
@@ -749,7 +752,7 @@ public sealed class PaneControl : UserControl
 
     // ================= tree =================
     const string TreeTemplateXaml = @"<DataTemplate xmlns=""http://schemas.microsoft.com/winfx/2006/xaml/presentation"">
-  <Grid MinWidth=""150"">
+  <Grid MinWidth=""150"" Height=""{Binding Content.RowHeight}"">
     <Border Visibility=""{Binding Content.RowVis}"" Background=""{Binding Content.RowBrush}"" CornerRadius=""3"" Margin=""-6,1,0,1"" Padding=""6,0,0,0""/>
     <Grid Visibility=""{Binding Content.RowVis}"" ColumnSpacing=""8"">
       <Grid.ColumnDefinitions><ColumnDefinition Width=""Auto""/><ColumnDefinition Width=""*""/><ColumnDefinition Width=""Auto""/></Grid.ColumnDefinitions>
@@ -908,6 +911,20 @@ public sealed class PaneControl : UserControl
             foreach (var n in nodes)
             {
                 if (n.Content is NavItem { IsSep: false } ni) ni.InFlat = IsFlatChild(ni.Path);
+                Walk(n.Children);
+            }
+        }
+        Walk(tree.RootNodes);
+    }
+
+    /// <summary>설정에서 트리 줄 간격을 바꾸면 펼친 줄 전부 바로 다시 그림</summary>
+    public void ApplyTreeRowHeight()
+    {
+        void Walk(IEnumerable<TreeViewNode> nodes)
+        {
+            foreach (var n in nodes)
+            {
+                if (n.Content is NavItem ni) ni.RaiseRowHeight();
                 Walk(n.Children);
             }
         }

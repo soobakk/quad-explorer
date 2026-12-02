@@ -83,6 +83,9 @@ public static class Theme
     public static string? FlatColor;
     public static int FlatOpacity = 30;
     public const string FlatDefault = "#14B8A6";
+    /// <summary>폴더 트리 한 줄 높이(px). 28 = 윈도 기본</summary>
+    public static int TreeRowHeight = 28;
+    public const int TreeRowMin = 16, TreeRowMax = 40;
     /// <summary>같은 브러시 객체의 색만 바꾸므로 설정을 바꾸면 화면에 바로 반영됨</summary>
     public static SolidColorBrush FlatBrush = null!, FlatSolid = null!;
     public static void UpdateFlat()
@@ -564,6 +567,7 @@ public sealed class AppState
     public string? ActiveBorderColor { get; set; }
     public string? FlatColor { get; set; }
     public int FlatOpacity { get; set; } = 30;
+    public int TreeRowHeight { get; set; } = 28;
     public List<PaneSave>? Panes { get; set; }
 
     static string FilePath => System.IO.Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "QuadExplorer", "state.json");
