@@ -57,7 +57,7 @@ public sealed class PaneControl : UserControl
     readonly ColumnDefinition treeCol;
     readonly Splitter treeSplitter;
     readonly Grid fileContent;
-    readonly ToggleButton foldersOnlyBtn;
+    readonly ToggleButton foldersOnlyBtn, structBtn;
     const double DefaultTreeWidth = 220;
     /// <summary>폴더 트리 너비 (드래그로 조절, 칸마다 저장)</summary>
     double treeWidth;
@@ -107,12 +107,21 @@ public sealed class PaneControl : UserControl
         var toolbar = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 2, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(6, 0, 8, 0) };
         newFolderBtn = IconBtn("", "새 폴더 (Ctrl+Shift+N)");
         newFolderBtn.Click += (s, e) => NewFolder();
-        toolbar.Children.Add(newFolderBtn);
+        // 순서: 즐겨찾기 고정 | 폴더만 표시 · 폴더 구조 열기 · 하위 폴더 항목 표시 · 새 폴더 (사용자 결정 2026-12-01)
+        pinBtn = IconBtn("\uE718", "선택한 폴더를 즐겨찾기에 고정 / 해제 (선택이 없으면 지금 폴더)");
+        pinBtn.Click += (s, e) => TogglePinSelected();
+        toolbar.Children.Add(pinBtn);
         foldersOnlyBtn = new ToggleButton { Content = new FontIcon { Glyph = "\uE8B7", FontSize = 14 }, Padding = new Thickness(9, 8, 9, 8), MinWidth = 0, VerticalAlignment = VerticalAlignment.Center };
         Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(foldersOnlyBtn, "폴더만 표시");
         ToolTipService.SetToolTip(foldersOnlyBtn, "폴더만 표시 / 파일 다시 표시");
         foldersOnlyBtn.Click += (s, e) => ApplyView();
         toolbar.Children.Add(foldersOnlyBtn);
+        // 폴더 구조 열기: 폴더 트리에서 지금 폴더의 하위 폴더를 전부 펼침, 다시 누르면 접음 (목록은 그대로)
+        structBtn = new ToggleButton { Content = new FontIcon { Glyph = "\uE838", FontSize = 14 }, Padding = new Thickness(9, 8, 9, 8), MinWidth = 0, VerticalAlignment = VerticalAlignment.Center };
+        Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(structBtn, "폴더 구조 열기");
+        ToolTipService.SetToolTip(structBtn, "폴더 구조 열기 (폴더 트리에서 하위 폴더 전부 펼침) · 다시 누르면 접기");
+        structBtn.Click += (s, e) => ToggleStruct();
+        toolbar.Children.Add(structBtn);
         // 하위 폴더 안의 파일까지 한 목록으로 (토탈 커맨더의 브랜치 보기)
         // 검색창 옆 글자 버튼 (탐색기 검색의 "모든 하위 폴더" 자리)
         flatBtn = new ToggleButton { Content = ChainedFoldersIcon(), Padding = new Thickness(8, 7, 8, 7), MinWidth = 0, VerticalAlignment = VerticalAlignment.Center };
@@ -126,9 +135,8 @@ public sealed class PaneControl : UserControl
             flatBtn.Resources["ToggleButtonBorderBrushChecked" + vs] = Theme.FlatSolid;
             flatBtn.Resources["ToggleButtonForegroundChecked" + vs] = new SolidColorBrush(Theme.IsDark ? Microsoft.UI.Colors.White : Microsoft.UI.ColorHelper.FromArgb(0xE4, 0, 0, 0));
         }
-        pinBtn =IconBtn("\uE718", "선택한 폴더를 즐겨찾기에 고정 / 해제 (선택이 없으면 지금 폴더)");
-        pinBtn.Click += (s, e) => TogglePinSelected();
-        toolbar.Children.Add(pinBtn);
+        toolbar.Children.Add(flatBtn);
+        toolbar.Children.Add(newFolderBtn);
         toolbar.Children.Add(Sep());
         // 대상 칸으로 복사·이동 (F5/F6) + 대상 칸 고르기
         TargetIndex = save?.Target ?? -1;
@@ -144,9 +152,7 @@ public sealed class PaneControl : UserControl
         targetBtn = new DropDownButton { Content = targetContent, FontSize = 12, Padding = new Thickness(8, 3, 6, 4), MinWidth = 0, VerticalAlignment = VerticalAlignment.Center, Background = Theme.Transparent, BorderThickness = new Thickness(0) };
         targetBtn.Flyout = new MenuFlyout();
         ((MenuFlyout)targetBtn.Flyout).Opening += (s, e) => BuildTargetMenu((MenuFlyout)s!);
-        // 대상 칸 복사·이동 버튼은 화면에서 뺌 (사용자 결정 2026-12-01). 그 자리에 하위 폴더 항목 표시
-        toolbar.Children.Add(flatBtn);
-        toolbar.Children.Add(Sep());
+        // 대상 칸 복사·이동 버튼은 화면에서 뺌 (사용자 결정 2026-12-01). 하위 폴더 항목 표시는 폴더 버튼 줄로 옮김
         // 정렬·보기: 넓으면 버튼·슬라이더, 칸이 좁으면 탐색기처럼 [정렬 ▾] [보기 ▾] 풀다운으로 (ApplyCompact)
         sortGroup = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 2, VerticalAlignment = VerticalAlignment.Center };
         foreach (var (key, label) in Sorts)
@@ -186,7 +192,7 @@ public sealed class PaneControl : UserControl
 
         tabs = new TabView
         {
-            IsAddTabButtonVisible = true,
+            IsAddTabButtonVisible = false,   // 탭 추가 [+] 버튼 뺌 (사용자 결정 2026-12-01). 트리 우클릭 "새 탭에서 열기"는 그대로
             TabWidthMode = TabViewWidthMode.SizeToContent,
             CloseButtonOverlayMode = TabViewCloseButtonOverlayMode.OnPointerOver,
             TabStripHeader = letterBox,
@@ -908,7 +914,10 @@ public sealed class PaneControl : UserControl
     string? flatRoot;
     bool IsFlatChild(string p) => flatRoot != null && !p.StartsWith("::") && p.StartsWith(flatRoot.TrimEnd('\\') + "\\", StringComparison.OrdinalIgnoreCase);
     /// <summary>하위 폴더 항목 표시를 켜면 트리에서 그 폴더를 찾아 하위 폴더까지 펼침 (최대 300줄)</summary>
-    async Task ExpandTreeForFlat(string root)
+    Task ExpandTreeForFlat(string root) => ExpandTreeAt(root, () => Cur?.Search == FlatQuery, "flat");
+
+    /// <summary>트리에서 root 폴더를 찾아(가장 가까운 루트부터 내려가며) 하위 폴더까지 펼침 (최대 300줄). stillOn이 false가 되면 중단</summary>
+    async Task ExpandTreeAt(string root, Func<bool> stillOn, string why)
     {
         try
         {
@@ -924,14 +933,14 @@ public sealed class PaneControl : UserControl
                 node = node.Children.FirstOrDefault(c => c.Content is NavItem k
                     && (Places.Same(k.Path.TrimEnd('\\'), root.TrimEnd('\\')) || root.StartsWith(k.Path.TrimEnd('\\') + "\\", StringComparison.OrdinalIgnoreCase)));
             }
-            if (node == null) { Log.Trace($"pane {Index}: flat tree node not found {root}"); return; }
+            if (node == null) { Log.Trace($"pane {Index}: {why} tree node not found {root}"); return; }
             var target = node;
             int count = 0;
             var queue = new Queue<TreeViewNode>();
             queue.Enqueue(target);
             while (queue.Count > 0 && count < 300)
             {
-                if (Cur?.Search != FlatQuery) return;   // 그 사이 꺼졌으면 그만
+                if (!stillOn()) return;   // 그 사이 꺼졌으면 그만
                 var n = queue.Dequeue();
                 await LoadTreeChildren(n);
                 if (n.Children.Count == 0) continue;
@@ -941,9 +950,60 @@ public sealed class PaneControl : UserControl
             tree.SelectedNode = target;
             tree.UpdateLayout();
             (tree.ContainerFromNode(target) as UIElement)?.StartBringIntoView(new BringIntoViewOptions { VerticalAlignmentRatio = 0.1, AnimationDesired = false });
-            Log.Trace($"pane {Index}: flat tree expanded {root} rows={count}");
+            Log.Trace($"pane {Index}: {why} tree expanded {root} rows={count}");
         }
-        catch (Exception ex) { Log.Crash("ExpandTreeForFlat", ex); }
+        catch (Exception ex) { Log.Crash("ExpandTreeAt", ex); }
+    }
+
+    /// <summary>트리에서 이미 펼쳐진 root 폴더를 찾아 그 아래를 전부 접음 (새로 읽지 않음)</summary>
+    void CollapseTreeAt(string root)
+    {
+        try
+        {
+            var r = root.TrimEnd('\\');
+            TreeViewNode? Find(IEnumerable<TreeViewNode> nodes)
+            {
+                foreach (var n in nodes)
+                {
+                    if (n.Content is not NavItem { IsSep: false } ni || ni.Path.StartsWith("::")) continue;
+                    var p = ni.Path.TrimEnd('\\');
+                    if (Places.Same(p, r)) return n;
+                    if (n.IsExpanded && r.StartsWith(p + "\\", StringComparison.OrdinalIgnoreCase) && Find(n.Children) is { } hit) return hit;
+                }
+                return null;
+            }
+            var node = Find(tree.RootNodes);
+            if (node == null) return;
+            void Fold(TreeViewNode n) { foreach (var c in n.Children) Fold(c); if (n.Children.Count > 0) n.IsExpanded = false; }
+            // 즐겨찾기 고정 폴더 같은 맨 위 줄은 항상 펼쳐 두므로 그 아래 자식만 접음
+            if (tree.RootNodes.Contains(node)) foreach (var c in node.Children) Fold(c);
+            else Fold(node);
+            Log.Trace($"pane {Index}: tree collapsed {root}");
+        }
+        catch (Exception ex) { Log.Crash("CollapseTreeAt", ex); }
+    }
+
+    // ================= 폴더 구조 열기 =================
+    /// <summary>폴더 구조를 펼쳐 둔 폴더 (null이면 꺼짐)</summary>
+    string? structRoot;
+    void ToggleStruct()
+    {
+        var t = Cur; if (t == null) return;
+        if (structRoot != null)
+        {
+            var r = structRoot; structRoot = null;
+            Log.Trace($"pane {Index}: struct off {r}");
+            if (flatRoot == null || !Places.Same(flatRoot, r)) CollapseTreeAt(r);
+            structBtn.IsChecked = false;
+            return;
+        }
+        if (!CanFlat(t)) { structBtn.IsChecked = false; status.Text = "여기서는 폴더 구조를 펼칠 수 없어요. 폴더에 들어가세요."; return; }
+        structRoot = t.Path;
+        structBtn.IsChecked = true;
+        Log.Trace($"pane {Index}: struct on {t.Path}");
+        if (!treeOn) ToggleTree();
+        var root = t.Path;
+        _ = ExpandTreeAt(root, () => structRoot != null && Places.Same(structRoot, root), "struct");
     }
 
     void UpdateTreeFlat()
@@ -953,6 +1013,9 @@ public sealed class PaneControl : UserControl
         flatRoot = t != null && t.Search == FlatQuery ? t.Path : null;
         // 새로 켜졌으면(버튼·Ctrl+B·주소줄 > 메뉴 어느 쪽이든) 트리에서 그 폴더를 펼쳐 보여 줌
         if (flatRoot != null && (prev == null || !Places.Same(prev, flatRoot))) _ = ExpandTreeForFlat(flatRoot);
+        // 꺼졌으면 펼쳤던 트리를 다시 접음 (폴더 구조 열기로 같은 폴더를 펼쳐 둔 경우는 그대로)
+        if (prev != null && (flatRoot == null || !Places.Same(prev, flatRoot)) && (structRoot == null || !Places.Same(structRoot, prev)))
+            CollapseTreeAt(prev);
         void Walk(IEnumerable<TreeViewNode> nodes)
         {
             foreach (var n in nodes)
@@ -1689,6 +1752,10 @@ public sealed class PaneControl : UserControl
         upBtn.IsEnabled = t.Search.Length > 0 || Places.Parent(t.Path) != null;
         flatBtn.IsChecked = t.Search == FlatQuery;
         flatBtn.IsEnabled = t.Search == FlatQuery || CanFlat(t);
+        // 다른 폴더로 가면 폴더 구조 열기 버튼은 꺼짐 (트리는 펼친 그대로)
+        if (structRoot != null && !Places.Same(structRoot, t.Path)) structRoot = null;
+        structBtn.IsChecked = structRoot != null;
+        structBtn.IsEnabled = structRoot != null || CanFlat(t);
         UpdateTreeFlat();
     }
 
